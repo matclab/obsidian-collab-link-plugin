@@ -7,6 +7,7 @@ import {
 } from "../../lib/src/index.js";
 import { count } from "../perf/index.js";
 import { type LocalRecord, type LocalState, Saver } from "../storage/index.js";
+import type { MyNames } from "../view-model/my-names.js";
 import type { SetAside } from "../view-model/set-aside.js";
 
 export type LocalOwner = Extract<LocalState, { kind: "owner" }>;
@@ -34,6 +35,7 @@ export function resumeFrom(record: LocalRecord): TransportState {
     decisions: {
       cursor: record.decisions.cursor,
       outbox: record.decisions.outbox,
+      ...(record.decisions.waits && { waits: record.decisions.waits }),
     },
   };
 }
@@ -70,6 +72,8 @@ export function persistLocally(options: {
   /** What I set aside (ADR-0050 §4): kept for the open annotations;
    * saved after each change. */
   setAside?: SetAside;
+  /** The names I ticked (ADR-0074 PT7): saved after each change. */
+  myNames?: MyNames;
   delayMs?: number;
   onUnsent?: (count: number) => void;
   onError?: (error: unknown) => void;
@@ -81,7 +85,8 @@ export function persistLocally(options: {
   close(): void;
   drain(): Promise<void>;
 } {
-  const { owner, docs, connection, confirmed, onUnsent, setAside } = options;
+  const { owner, docs, connection, confirmed, onUnsent, setAside, myNames } =
+    options;
   const saver = new Saver({
     capture() {
       count("storage.capture");
@@ -96,6 +101,7 @@ export function persistLocally(options: {
         ...(setAside && {
           setAside: setAside.stored(isOpen(docs.annotations)),
         }),
+        ...(myNames?.stored() && { myNames: myNames.stored() }),
       };
     },
     save: (record) => owner.save(record),
@@ -108,6 +114,7 @@ export function persistLocally(options: {
     doc.subscribe(() => saver.changed()),
   );
   if (setAside) unsubscribes.push(setAside.subscribe(() => saver.changed()));
+  if (myNames) unsubscribes.push(myNames.subscribe(() => saver.changed()));
   return {
     changed: () => saver.changed(),
     flush: () => saver.flush(),

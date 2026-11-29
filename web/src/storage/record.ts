@@ -19,6 +19,12 @@ export interface StoredChannel {
     change: Uint8Array;
     ownBefore: { peer: string; counter: number }[];
   }[];
+  /** Own operations held back until operations of `content` are acked
+   * (O-44). Absent in a record of before; one of before ignores it. */
+  holds?: {
+    ownBefore: { peer: string; counter: number }[];
+    after: { peer: string; counter: number }[];
+  }[];
 }
 
 /** The decisions channel (ADR-0013): the confirmed prefix, and what this
@@ -27,16 +33,38 @@ export interface StoredDecisions {
   cursor: number;
   confirmed: { seq: number; record: Uint8Array }[];
   outbox: Uint8Array[];
+  /** Aligned with `outbox`: what each record waits for (O-44). Absent
+   * when none does, and in a record of before; one of before ignores it. */
+  waits?: { peer: string; counter: number }[][];
 }
 
 export interface LocalRecord {
   channels: StoredChannel[];
   decisions: StoredDecisions;
-  /** What I set aside (ADR-0050 §4): an annotation's id and the id of its
-   * last entry then. Absent in a record of before, which a page of before
-   * reads without it (it ignores what it doesn't know). */
-  setAside?: [string, string][];
+  /** What I set aside (ADR-0050 §4, ADR-0073): an annotation's id, the id
+   * of its last entry then, whether set aside or put back, and the click's
+   * order (KR-51); a pair in a record of before ADR-0073, set aside at
+   * order 0. Absent in a record of before ADR-0050, which a page of before
+   * reads without it (it ignores what it doesn't know); a page of before
+   * ADR-0073 reads the values as a field that doesn't read, and loses them,
+   * never the record. */
+  setAside?: ([string, string] | [string, string, boolean, number])[];
+  /** The names I ticked or unticked by hand to know my text (ADR-0074
+   * PT7). Absent in a record of before, and when I changed none. */
+  myNames?: StoredNames;
 }
+
+/** What the hand changed of the names ticked by default (ADR-0074 PT6). */
+export interface StoredNames {
+  added: string[];
+  removed: string[];
+  /** « Unknown author » ticked. */
+  unknown?: boolean;
+}
+
+/** Longer than a name the peers table takes (phase 7b). */
+const MAX_NAME = 200;
+const MAX_NAMES = 200;
 
 const VERSION = 1;
 const PREFIX = 5; // version byte, header length (u32)
@@ -124,22 +152,34 @@ export function decodeRecord(input: ArrayBufferView): LocalRecord | undefined {
       },
     ) as unknown;
     if (!isRecord(parsed)) return undefined;
-    // A setting aside that doesn't read is lost, never the record.
+    // A setting aside, or names, that don't read are lost, never the
+    // record.
+    let read: LocalRecord = parsed;
     if (
-      parsed.setAside !== undefined &&
+      read.setAside !== undefined &&
       !isArrayOf(
-        parsed.setAside,
-        (pair): pair is [string, string] =>
-          Array.isArray(pair) &&
-          pair.length === 2 &&
-          typeof pair[0] === "string" &&
-          typeof pair[1] === "string",
+        read.setAside,
+        (
+          value,
+        ): value is [string, string] | [string, string, boolean, number] =>
+          Array.isArray(value) &&
+          typeof value[0] === "string" &&
+          typeof value[1] === "string" &&
+          (value.length === 2 ||
+            (value.length === 4 &&
+              typeof value[2] === "boolean" &&
+              Number.isSafeInteger(value[3]) &&
+              (value[3] as number) >= 0)),
       )
     ) {
-      const { setAside: _, ...rest } = parsed;
-      return rest;
+      const { setAside: _, ...rest } = read;
+      read = rest;
     }
-    return parsed;
+    if (read.myNames !== undefined && !isStoredNames(read.myNames)) {
+      const { myNames: _, ...rest } = read;
+      read = rest;
+    }
+    return read;
   } catch {
     return undefined;
   }
@@ -190,12 +230,34 @@ function isChannel(value: unknown): value is StoredChannel {
       (adopted): adopted is StoredChannel["adopted"][number] =>
         has(adopted) &&
         isBytes(adopted.change) &&
-        isArrayOf(
-          adopted.ownBefore,
-          (before): before is { peer: string; counter: number } =>
-            has(before) && isPeer(before.peer) && isCount(before.counter),
-        ),
-    )
+        isArrayOf(adopted.ownBefore, isPosition),
+    ) &&
+    (value.holds === undefined ||
+      isArrayOf(
+        value.holds,
+        (hold): hold is NonNullable<StoredChannel["holds"]>[number] =>
+          has(hold) &&
+          isArrayOf(hold.ownBefore, isPosition) &&
+          isArrayOf(hold.after, isPosition),
+      ))
+  );
+}
+
+const isPosition = (
+  value: unknown,
+): value is { peer: string; counter: number } =>
+  has(value) && isPeer(value.peer) && isCount(value.counter);
+
+function isStoredNames(value: unknown): value is StoredNames {
+  const names = (list: unknown) =>
+    Array.isArray(list) &&
+    list.length <= MAX_NAMES &&
+    list.every((name) => typeof name === "string" && name.length <= MAX_NAME);
+  return (
+    has(value) &&
+    names(value.added) &&
+    names(value.removed) &&
+    (value.unknown === undefined || typeof value.unknown === "boolean")
   );
 }
 
@@ -210,6 +272,13 @@ function isRecord(value: unknown): value is LocalRecord {
       (entry): entry is StoredDecisions["confirmed"][number] =>
         has(entry) && isCount(entry.seq) && isBytes(entry.record),
     ) &&
-    isArrayOf(decisions.outbox, isBytes)
+    isArrayOf(decisions.outbox, isBytes) &&
+    (decisions.waits === undefined ||
+      (isArrayOf(
+        decisions.waits,
+        (waits): waits is { peer: string; counter: number }[] =>
+          isArrayOf(waits, isPosition),
+      ) &&
+        decisions.waits.length === decisions.outbox.length))
   );
 }

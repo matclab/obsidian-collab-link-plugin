@@ -200,6 +200,9 @@ export interface Preview {
   /** Called with the decoded id of an in-document link that no element of
    * the rendering has: a heading, which the view finds. */
   onAnchor(listener: (id: string) => void): void;
+  /** Called before the rendering scrolls to one of its own elements (a
+   * footnote and its way back): a jump (ADR-0069, JH1). */
+  onJump(listener: () => void): void;
   show(): void;
   hide(): void;
   /** Resolves once the formulas and diagrams of what is shown are drawn,
@@ -314,6 +317,7 @@ export function createTextPreview(
   content.hidden = true;
   container.append(content);
   const anchors: ((id: string) => void)[] = [];
+  const jumps: (() => void)[] = [];
   // An in-document link would replace the fragment, which holds the key
   // and the role secret (ADR-0021 §3): scroll to its target instead.
   content.addEventListener("click", (event) => {
@@ -335,8 +339,10 @@ export function createTextPreview(
     const target = Array.from(content.querySelectorAll("[id]")).find(
       (element) => element.id === id,
     );
-    if (target) target.scrollIntoView();
-    else for (const listener of anchors) listener(id);
+    if (target) {
+      for (const listener of jumps) listener();
+      target.scrollIntoView();
+    } else for (const listener of anchors) listener(id);
   });
   let visible = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -593,6 +599,9 @@ export function createTextPreview(
     root: content,
     onAnchor(listener) {
       anchors.push(listener);
+    },
+    onJump(listener) {
+      jumps.push(listener);
     },
     onRendered(listener) {
       rendered.push(listener);

@@ -57,6 +57,11 @@ export type CounterName =
    * keystroke, once per change of a thread, a verdict, my keys, a
    * decision or a setting aside. */
   | "awaiting.compute"
+  /** One computation of the tiers of what awaits it (ADR-0074 PT17). */
+  | "tiers.compute"
+  /** One drawing of the count of what awaits my reply and its tiers, for
+   * a change it shows. */
+  | "awaiting.nav"
   /** One thread read by that computation. */
   | "awaiting.thread"
   /** One reading of what awaits my reply, for the alerts (ADR-0060 §1):
@@ -83,6 +88,9 @@ export type CounterName =
   /** One fork of the content doc to read the text an annotation covered
    * (ADR-0052, TA4): never but on a click or an export. */
   | "annotations.textThen"
+  /** One fork of the content doc after a change, looked into for where
+   * an annotation's text went (ADR-0068 DP9): on a click only. */
+  | "annotations.placeFork"
   /** One fork of the content doc to check a note's exported version
    * (NE4). */
   | "export.fork"
@@ -92,6 +100,9 @@ export type CounterName =
   | "presence.publish"
   /** One resolution of the others' cursors for the editor (ADR-0025). */
   | "presence.resolve"
+  /** One measure of the names shown against the reader's carets
+   * (ADR-0072 EC4). */
+  | "presence.cover"
   /** One computation of the formatted text's decorations. */
   | "live.build"
   /** One syntax node looked at by that computation: its unit cost. */

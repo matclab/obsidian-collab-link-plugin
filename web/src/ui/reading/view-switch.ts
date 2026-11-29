@@ -38,6 +38,9 @@ export interface ViewSwitch {
   history: HistoryView;
   /** The bar above the editor, for the document's other commands. */
   bar: Element;
+  /** What sticks under the view's header (ADR-0075): the bar, unless the
+   * view is narrow (OD1, OD2), then Who wrote's legend. */
+  head: HTMLElement;
   /** The mode now, and when it changes or the preview is toggled (the review's
    * sheet, the margin). */
   mode(): Mode;
@@ -91,11 +94,23 @@ export function createViewSwitch(
   modesParent?: Element,
   /** Wide enough for two columns: the view's width; unmeasured, never. */
   wide: ScreenQuery = NEVER,
+  /** Narrow: the bar scrolls with the text (ADR-0075, OD2). */
+  narrow: ScreenQuery = NEVER,
 ): ViewSwitch {
   const { preferences, images, attached, ...versions } = historyOptions;
   const bar = document.createElement("div");
   bar.className = "column-tools";
-  parent.prepend(bar);
+  const head = document.createElement("div");
+  head.className = "column-head";
+  parent.prepend(head);
+  // In the block that sticks, unless the view is narrow: there, the bar
+  // would hide too much of the text (ADR-0075, OD1, OD2).
+  const placeBar = () => {
+    if (narrow.matches()) head.before(bar);
+    else head.prepend(bar);
+  };
+  placeBar();
+  narrow.onChange(placeBar);
   const preview = createPreview(parent, editor.view, loaders, images, attached);
   const history = createHistoryView(parent, {
     contentDoc: index.contentDoc,
@@ -110,7 +125,7 @@ export function createViewSwitch(
   // editor's (ADR-0055 §10).
   const banner = document.createElement("div");
   banner.className = "remote-images-place";
-  bar.after(banner);
+  head.after(banner);
   const stopBanner =
     images && !editor.hosted
       ? attachRemoteImagesBanner(banner, preview, images)
@@ -252,6 +267,7 @@ export function createViewSwitch(
     preview,
     history,
     bar,
+    head,
     mode: () => mode,
     sideBySide: side,
     showReading() {

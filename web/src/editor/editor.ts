@@ -41,6 +41,7 @@ import {
 import { katexLoader } from "./live-widgets.js";
 import { locatedPassage } from "./located-passage.js";
 import { markdownSyntax } from "./markdown-syntax.js";
+import { type MoveEvent, MoveReader } from "./moves.js";
 import { multiClicks } from "./multi-click.js";
 import { moveSectionBy } from "./section-commands.js";
 import { slashMenu } from "./slash-menu.js";
@@ -184,6 +185,12 @@ export function createDocumentEditor(
     /** A host's editor; default: the page's. The
      * page's options on Markdown and formatting don't reach it. */
     provide?: EditorFactory;
+    /** Text this editor's user moved (ADR-0068 DP3, DP4: a drop, a line
+     * moved, their undo and redo, a cut then a paste of the same text),
+     * told before it is written into Loro — the text before the move is
+     * still Loro's —; what it gives back runs right after the commit, in
+     * the same task. Never for another's text. */
+    onMove?: (event: MoveEvent) => (() => void) | undefined;
   } = {},
 ): DocumentEditor {
   const text = doc.getText(options.textName ?? "content");
@@ -217,6 +224,7 @@ export function createDocumentEditor(
     }
   });
 
+  const moves = new MoveReader();
   const updateListener = EditorView.updateListener.of((update) => {
     if (!update.docChanged) return;
     if (update.transactions.some((tr) => tr.annotation(remoteSync))) return; // avoid feedback loop
@@ -224,8 +232,15 @@ export function createDocumentEditor(
     update.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
       edits.push({ from: fromA, to: toA, insert: inserted.toString() });
     });
+    // A move is read on its transaction's own positions: one at a time
+    // (CodeMirror batches transactions into one update only when asked).
+    const [only] = update.transactions;
+    const moved =
+      update.transactions.length === 1 && only ? moves.read(only) : undefined;
+    const after = moved && options.onMove?.(moved);
     applyEditorChangesToLoroText(text, edits);
     doc.commit({ origin: EDITOR_ORIGIN });
+    after?.();
   });
 
   // What every editor of the view keeps: the link to Loro, the role, the

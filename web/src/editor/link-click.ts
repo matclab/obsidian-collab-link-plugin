@@ -40,6 +40,11 @@ export function hrefAt(tree: Tree, doc: Text, pos: number): string | null {
  * outline. */
 export const anchorFollowers = Facet.define<(id: string) => void>();
 
+/** Told before the caret jumps to a footnote's other end (ADR-0069, JH1);
+ * the view adds its jumps. A link to a heading is told by whoever follows
+ * it. */
+export const jumpWatchers = Facet.define<() => void>();
+
 /** `#x` decoded, `x` as written if malformed; null for `#` alone. */
 function anchorId(href: string): string | null {
   const id = href.slice(1);
@@ -93,6 +98,7 @@ function jumpToFootnote(view: EditorView, pos: number): boolean {
     ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
   const to = footnoteJump(tree, state.doc, pos);
   if (to === null) return false;
+  for (const watch of view.state.facet(jumpWatchers)) watch();
   view.dispatch({
     selection: { anchor: to },
     effects: EditorView.scrollIntoView(to, { y: "center" }),

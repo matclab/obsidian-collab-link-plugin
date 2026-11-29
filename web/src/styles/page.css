@@ -26,6 +26,10 @@
   --on-pencil: #ffffff;
   /* Text on a person's color (presence): white in both themes. */
   --on-color: #ffffff;
+  /* A name's text on its person's color (ADR-0072): the same in both
+     themes, as the colors are. */
+  --on-deep-color: #ffffff;
+  --on-bright-color: #000000;
   --ins: #1e7a4c;
   --ins-bg: #e3f3ea;
   --del: #b42318;
@@ -122,6 +126,8 @@
     --selection: rgb(138 170 246 / 0.3);
     --on-pencil: #0f1626;
     --on-color: #ffffff;
+    --on-deep-color: #ffffff;
+    --on-bright-color: #000000;
     --ins: #6acb98;
     --ins-bg: #173326;
     --del: #f4918a;
@@ -364,6 +370,52 @@
   padding-top: 2.75rem;
   min-width: 0;
 }
+/* What sticks under the view's header as the text scrolls (ADR-0075,
+   OD1): the bar, unless the view is narrow, then the legend; its `top`,
+   the header's height (`stick-under.ts`). Side by side, over both
+   columns, which scroll by themselves. */
+:where(.document-view) .column-head {
+  position: sticky;
+  z-index: 5;
+  background: var(--paper);
+}
+/* The formatting line's place in the bar, kept while the line is in the
+   block that sticks (ADR-0075, OD2). */
+:where(.document-view) .format-place {
+  display: contents;
+}
+/* « Write here » (OD3): on a narrow view alone. */
+:where(.document-view) .write-here-place {
+  display: none;
+}
+/* On a narrow view (OD2 – OD4): the formatting line, in the block that
+   sticks, while one writes; « Write here » while one doesn't, held at the
+   bottom of what scrolls, as the invitation is (a box of no height, the
+   button over it); the header's modes folded while one writes. */
+@container document-view (max-width: 56.25rem) {
+  :where(.document-view) .column-head > .format-toolbar {
+    padding: 0.25rem 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  :where(.document-view):not([data-writing]) .column-head > .format-toolbar {
+    display: none;
+  }
+  :where(.document-view) .write-here-place:not([hidden]) {
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-end;
+    position: sticky;
+    bottom: 0.75rem;
+    z-index: 6;
+    height: 0;
+  }
+  :where(.document-view)[data-writing] .write-here-place {
+    display: none;
+  }
+  :where(.document-view)[data-writing] .view-topbar .topbar-modes {
+    display: none;
+  }
+}
 :where(.document-view) .column-tools {
   display: flex;
   justify-content: flex-end;
@@ -587,8 +639,9 @@
   column-gap: 2.5rem;
   min-height: 0;
 }
-:where(.document-view) .view-editor.side-by-side > .column-tools {
+:where(.document-view) .view-editor.side-by-side > .column-head {
   grid-column: 1 / -1;
+  position: static;
 }
 :where(.document-view) .view-editor.side-by-side > .cm-editor {
   grid-column: 1;
@@ -761,11 +814,36 @@
      with its padding only. */
   text-indent: 0;
   padding: 0 0.2rem;
-  color: var(--on-color);
+  color: var(--on-deep-color);
   font-size: 0.7em;
   white-space: nowrap;
   pointer-events: none;
-  opacity: 0.85;
+}
+:where(.document-view) .cm-remote-name-bright {
+  color: var(--on-bright-color);
+}
+/* At rest, a flag only (ADR-0072 EC1); hovered, it shows the name. */
+:where(.document-view) .cm-remote-flag {
+  position: absolute;
+  top: 0;
+  left: -2px;
+  width: 0.4em;
+  height: 0.4em;
+}
+/* Hidden, not removed: its box is still measured (EC4). */
+:where(.document-view) .cm-remote-caret:not(.cm-remote-named) .cm-remote-name,
+:where(.document-view) .cm-remote-yield .cm-remote-name {
+  visibility: hidden;
+}
+/* The pointer over the line a name covers, or over its own: the text
+   under it shows through (EC3). */
+:where(.document-view) .cm-line:hover .cm-remote-name,
+:where(.document-view) .cm-line:hover + .cm-line .cm-remote-name {
+  opacity: 0.15;
+}
+:where(.document-view) .cm-remote-flag:hover + .cm-remote-name {
+  visibility: visible;
+  opacity: 1;
 }
 /* A pending suggestion's text is a widget, not in the text (ADR-0018). */
 :where(.document-view) .cm-annotation-addition {
@@ -962,28 +1040,11 @@
   background-image: var(--authors);
   pointer-events: none;
 }
-/* The legend, over the text, under the view's header (`top`, set by its
-   controller): in the flow, it never covers the text. Side by side, over
-   both columns, which scroll by themselves. */
+/* The legend, last in the block that sticks under the header (ADR-0075):
+   in the flow, it never covers the text. */
 :where(.document-view) .authorship-legend {
-  position: sticky;
-  z-index: 5;
   padding: 0.25rem 0;
-  background: var(--paper);
   border-bottom: 1px solid var(--rule);
-}
-:where(.document-view) .view-editor.side-by-side > .authorship-legend {
-  grid-column: 1 / -1;
-  position: static;
-}
-:where(.document-view)
-  .view-editor.side-by-side:has(> .authorship-legend:not([hidden])) {
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-:where(.document-view)
-  .view-editor.side-by-side:has(> .authorship-legend:not([hidden]))
-  > :is(.cm-editor, .preview) {
-  grid-row: 3;
 }
 
 /* ---------------------------------------------------------------- preview */
@@ -1363,4 +1424,50 @@
   color: var(--del);
   background: var(--del-bg);
   border-radius: 2px;
+}
+
+/* The headings offered in an annotation's field (ADR-0070, SL5), as the
+   editor's menu of a link's headings (editor/menu-list.ts): under the
+   field, over the sheet and the selection's toolbar. */
+:where(.document-view) .anchor-field-menu {
+  position: fixed;
+  z-index: 40;
+  box-sizing: border-box;
+  max-width: min(24rem, 100vw);
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  font-family: var(--font-ui);
+  font-size: var(--font-ui-size);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-m);
+  background: var(--paper-2);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+:where(.document-view) .anchor-field-menu [role="option"] {
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-s);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+:where(.document-view) .anchor-field-menu [aria-selected="true"] {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+:where(.document-view) .anchor-field-menu [data-level="2"] {
+  padding-inline-start: 1.25rem;
+}
+:where(.document-view) .anchor-field-menu [data-level="3"] {
+  padding-inline-start: 2rem;
+}
+:where(.document-view) .anchor-field-menu [data-level="4"] {
+  padding-inline-start: 2.75rem;
+}
+:where(.document-view) .anchor-field-menu [data-level="5"] {
+  padding-inline-start: 3.5rem;
+}
+:where(.document-view) .anchor-field-menu [data-level="6"] {
+  padding-inline-start: 4.25rem;
 }

@@ -1,5 +1,8 @@
 import type { LoroDoc } from "loro-crdt";
-import { annotationAnchor } from "../../../lib/src/index.js";
+import {
+  annotationAnchor,
+  readAnnotationEntry,
+} from "../../../lib/src/index.js";
 import {
   type AnnotatedText,
   annotatedTextAt,
@@ -28,7 +31,17 @@ export function thenTextAt(
   const anchor = annotationAnchor(annotationsDoc, id);
   if (!anchor) return { text: undefined, at: undefined };
   const { text, at } = annotatedTextAt(contentDoc, anchor);
-  return { text: shown(annotationsDoc, text), at };
+  return {
+    text: shown(annotationsDoc, text) ?? quoted(annotationsDoc, id),
+    at,
+  };
+}
+
+/** Where the history says nothing — changes merged, a document imported
+ * (ADR-0071 CT6) —, the quote its author wrote, if any. */
+function quoted(annotationsDoc: LoroDoc, id: string): ThenText {
+  const quote = readAnnotationEntry(annotationsDoc, id)?.fields.quote;
+  return typeof quote === "string" ? { text: quote } : undefined;
 }
 
 function shown(annotationsDoc: LoroDoc, found: AnnotatedText): ThenText {

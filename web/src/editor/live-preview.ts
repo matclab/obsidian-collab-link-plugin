@@ -13,6 +13,7 @@ import { count, span } from "../perf/index.js";
 import {
   type CalloutFamily,
   attachmentOf,
+  decodedEntity,
   defaultCalloutTitle,
   highlightColor,
   isEmbeddedRaster,
@@ -27,6 +28,7 @@ import {
   AttachedImageWidget,
   BulletWidget,
   CalloutHeaderWidget,
+  EntityWidget,
   ImageCaseWidget,
   ImageWidget,
   MathWidget,
@@ -51,9 +53,10 @@ export interface LiveSpec {
     | "image"
     | "image-case"
     | "attached-image"
-    | "callout-header";
+    | "callout-header"
+    | "entity";
   /** A formula's TeX, an image's source, a callout's default title (empty
-   * when it has its own). */
+   * when it has its own), a character reference's character. */
   source?: string;
   /** A callout's family: its icon. */
   family?: CalloutFamily;
@@ -146,11 +149,16 @@ export function visibleText(
     if (spec.kind !== "hide" && spec.kind !== "widget") continue;
     if (spec.to <= from || spec.from >= to) continue;
     out += doc.sliceString(at, Math.max(at, spec.from));
-    if (spec.widget === "math" && spec.from >= at) out += spec.source ?? "";
+    if ((spec.widget === "math" || spec.widget === "entity") && spec.from >= at)
+      out += spec.source ?? "";
     at = Math.max(at, Math.min(spec.to, to));
   }
   return out + doc.sliceString(at, Math.max(at, to));
 }
+
+/** What a character reference's character shows nothing of, or nothing
+ * of its own. */
+const INVISIBLE = /[\p{C}\p{Z}\p{M}]/u;
 
 function liveSpecs(
   tree: Tree,
@@ -233,6 +241,21 @@ function liveSpecs(
       });
     }
   };
+  /** A character reference the preview decodes, as its character; its
+   * source if it is invisible or combines with its neighbour (a space, a
+   * control or format character, a mark), as in another's text it would
+   * hide what it is. */
+  const entity = (node: SyntaxNode): void => {
+    const character = decodedEntity(doc.sliceString(node.from, node.to));
+    if (character === undefined || INVISIBLE.test(character)) return;
+    add({
+      kind: "widget",
+      from: node.from,
+      to: node.to,
+      widget: "entity",
+      source: character,
+    });
+  };
   const hide = (from: number, to: number): void => {
     for (let at = from; at < to; ) {
       const line = doc.lineAt(at);
@@ -255,6 +278,9 @@ function liveSpecs(
         return false;
       case "Escape":
         if (!revealed(node)) hide(node.from, node.from + 1);
+        return false;
+      case "Entity":
+        if (!revealed(node)) entity(node);
         return false;
       case "HardBreak":
         // A backslash's, not two spaces' (unseen anyway).
@@ -890,6 +916,10 @@ function widgetOf(
           attached,
         ),
       });
+    case "entity":
+      return Decoration.replace({
+        widget: new EntityWidget(spec.source ?? ""),
+      });
     case "callout-header":
       return Decoration.replace({
         widget: new CalloutHeaderWidget(
@@ -987,6 +1017,13 @@ export const livePreviewPlugin = ViewPlugin.fromClass(
  * CodeMirror's base theme): a link's text underlined, its address hidden;
  * the headings' look is the page's (`page-only.css`). */
 export const livePreviewTheme = EditorView.theme({
+  // Hidden markup is CodeMirror's empty widget, a span with no class,
+  // framed with images (`cm-widgetBuffer`) for the caret; the browser
+  // breaks a line at an image, between `*les mots*` and the comma after.
+  // The caret is never there: a line's markup shows while the selection
+  // is on it.
+  ".cm-widgetBuffer:has(+ span:not([class]):empty), span:not([class]):empty + .cm-widgetBuffer":
+    { display: "none" },
   ".cm-live-link": { color: "var(--pencil)", textDecoration: "underline" },
   // An autolink's address is highlighted as an address; here, a link.
   ".cm-live-link .cm-md-url": { color: "inherit" },

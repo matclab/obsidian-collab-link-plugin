@@ -88,6 +88,24 @@ export function lastEntryId(annotation: Annotation): string {
   return last ? (last.id ?? `@${at}`) : annotation.id;
 }
 
+/** Whether a value of the set-aside list may still apply to `annotation`
+ * (ADR-0073 MC6, KR-52): not if it is closed, nor if its entry is one of
+ * the thread that another follows. An annotation, or an entry, not known
+ * here may be one another device, ahead, has: kept. */
+export function mayStillApply(
+  annotation: Annotation | undefined,
+  value: { entry: string },
+): boolean {
+  if (!annotation) return true;
+  if (annotation.status !== "open") return false;
+  const ids = [
+    annotation.id,
+    ...annotation.replies.map((reply, at) => reply.id ?? `@${at}`),
+  ];
+  const at = ids.indexOf(value.entry);
+  return at < 0 || at === ids.length - 1;
+}
+
 /** Whether a thread awaits me: its last entry is another's — none of mine,
  * or another's after my last — and I didn't set it aside at that entry. */
 export function awaits(

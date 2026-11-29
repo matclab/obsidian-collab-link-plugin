@@ -28,6 +28,7 @@ export type {
   ConnectOptions,
   DecisionsConnection,
   DocumentConnection,
+  Wait,
 } from "./transport/client.js";
 export { realWebSocketFactory } from "./transport/socket.js";
 export type { SocketFactory, SocketLike } from "./transport/socket.js";
@@ -134,12 +135,16 @@ export type {
   Seal,
 } from "./annotations/model.js";
 export {
+  MAX_QUOTE_CODE_POINTS,
   createAnnotation,
   draftAnnotation,
   draftReply,
   idsWithStatus,
   readAnnotationEntry,
+  reanchorAnnotations,
   replyToAnnotation,
+  retractAnnotation,
+  retractReply,
   tryCreateAnnotation,
   tryDraftAnnotation,
   updateStatus,
@@ -159,6 +164,11 @@ export {
   suggestAddition,
 } from "./annotations/actions.js";
 export {
+  type FollowedAnnotation,
+  type Move,
+  followMoves,
+} from "./annotations/follow.js";
+export {
   type VersionDraft,
   deleteVersion,
   draftVersion,
@@ -176,6 +186,11 @@ export {
 
 export type { Outcome } from "./annotations/decisions.js";
 export { LocalDecisions, encodeProposal } from "./annotations/decisions.js";
+export {
+  acceptanceChange,
+  changeDependencies,
+  changeText,
+} from "./annotations/detached.js";
 export type { Adopt } from "./annotations/actions.js";
 export {
   applyDecisionEffects,
@@ -279,6 +294,24 @@ export {
   readPairingAddress,
   sealPairing,
 } from "./keyring/pairing.js";
+// The set-aside list (§5.13, ADR-0073): a keyring of its own, merged by
+// state, that the keyring names in `aside`.
+export {
+  type AsideList,
+  type AsideValue,
+  addAsideList,
+  asideLists,
+  asideN,
+  mergeAside,
+  mergeAsideLists,
+  readAsideList,
+  removeAsideList,
+  retireAside,
+  sameAsideList,
+  withAside,
+  withoutDocument,
+  writeAsideList,
+} from "./keyring/aside.js";
 // The keyring of an account, kept by a gateway (§5.12).
 export {
   SignedOut,

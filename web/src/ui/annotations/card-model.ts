@@ -5,12 +5,14 @@ import {
   type ConfirmedProposal,
   type LocalDecisions,
   type Outcome,
+  type Reply,
   type Role,
   type SignatureView,
   type Verdict,
   replyKey,
 } from "../../../lib/src/index.js";
 import { formatShortDate, t } from "../../i18n/index.js";
+import type { Tier } from "../../view-model/awaiting-tiers.js";
 
 type Action = "accept" | "reject" | "resolve";
 
@@ -33,9 +35,15 @@ export interface CardModel {
   /** Open, not an addition, its range empty: its text deleted (ADR-0052
    * §3). */
   deleted: boolean;
+  /** Its quote, when the excerpt isn't it: the text was rewritten since
+   * it was annotated (ADR-0071 CT5, O-47). */
+  quote: string | undefined;
   /** Who decided a closed one: the author of the decision the journal
    * retains, if it is the one its status says (ADR-0052 §2). */
   decidedBy: { name: string; signature: Verdict } | undefined;
+  /** Accepted with another text than the one it proposed (ADR-0068 DP8,
+   * O-46): said on the closed card. */
+  otherText: boolean;
   /** It offers « See the annotated text »: closed, or its text deleted
    * (ADR-0052 §4). */
   seeText: boolean;
@@ -61,6 +69,15 @@ export interface CardModel {
   /** It awaits my reply, or would but for my setting it aside
    * (ADR-0050). */
   awaiting?: "awaiting" | "set-aside";
+  /** Its tier, when it awaits and the walk is by priority (ADR-0074
+   * PT14). */
+  tier?: Tier;
+  /** Mine (ADR-0050 §2), and this link writes: it offers « Retract »
+   * (ADR-0067, RT1). */
+  canRetract: boolean;
+  /** Its text deleted (`deleted`), and mine or an editor's link: it
+   * offers « Reattach… » (ADR-0068 DP9). */
+  canReattach: boolean;
 }
 
 /** The annotated text a card shows on a click (ADR-0052 §4): the text,
@@ -73,6 +90,12 @@ export interface CardReply {
   when: string;
   body: string;
   signature: Verdict;
+  /** Mine (ADR-0050 §2). */
+  mine: boolean;
+  /** Mine, and this link writes: « Retract » (ADR-0067, RT1). */
+  canRetract: boolean;
+  /** As read: what a retraction looks for (D-46). */
+  source: Reply;
 }
 
 const UNSIGNED: Verdict = { signed: false };
@@ -186,7 +209,14 @@ export function cardModel(
   /** The document's signatures; none: every name unverified. */
   signatures?: SignatureView,
   awaiting?: CardModel["awaiting"],
+  /** Whose each entry of its thread is, in its order (`threadOf`):
+   * none, nothing is mine. */
+  owners?: readonly ("me" | "other")[],
+  /** Whether `accepted`, the winning change, inserts another text than
+   * the annotation proposed (`AcceptedTexts`); none: never said. */
+  acceptedOther?: (annotation: Annotation, accepted: Uint8Array) => boolean,
 ): CardModel {
+  const writes = role !== "read";
   const outcome: Outcome | undefined = decisions.outcome(annotation.id);
   const open = annotation.status === "open";
   // The status is only written once the confirmed decision is applied
@@ -236,11 +266,22 @@ export function cardModel(
         ? ["resolve"]
         : ["accept", "reject"];
   const signature = signatures?.of("annotation", annotation.id) ?? UNSIGNED;
+  // A closed one: the decision the journal retains.
+  const closedBy = open
+    ? undefined
+    : decisions.confirmed(
+        annotation.id,
+        annotation.type === "comment" ? "comment" : "suggestion",
+      );
   const deleted =
     open &&
     annotation.type !== "addition" &&
     annotation.range !== null &&
     annotation.range.end <= annotation.range.start;
+  const excerpt =
+    annotation.range && !deleted
+      ? text.slice(annotation.range.start, annotation.range.end)
+      : undefined;
   return {
     id: annotation.id,
     type: annotation.type,
@@ -248,21 +289,21 @@ export function cardModel(
     signature,
     verb: VERB()[annotation.type],
     when: formatShortDate(annotation.createdAt),
-    excerpt:
-      annotation.range && !deleted
-        ? text.slice(annotation.range.start, annotation.range.end)
-        : undefined,
+    excerpt,
     deleted,
-    decidedBy: decidedBy(
-      annotation,
-      open
-        ? undefined
-        : decisions.confirmed(
-            annotation.id,
-            annotation.type === "comment" ? "comment" : "suggestion",
-          ),
-      signatures,
-    ),
+    quote:
+      open &&
+      excerpt !== undefined &&
+      annotation.quote !== undefined &&
+      excerpt !== annotation.quote
+        ? annotation.quote
+        : undefined,
+    decidedBy: decidedBy(annotation, closedBy, signatures),
+    otherText:
+      annotation.status === "accepted" &&
+      closedBy?.decision === "accept" &&
+      closedBy.change !== undefined &&
+      acceptedOther?.(annotation, closedBy.change) === true,
     seeText: !open || deleted,
     proposal,
     body: annotation.body,
@@ -279,7 +320,8 @@ export function cardModel(
     conflicts,
     actions,
     open,
-    replies: annotation.replies.map((reply) => {
+    replies: annotation.replies.map((reply, at) => {
+      const mine = owners?.[at + 1] === "me";
       const signed =
         reply.id !== undefined && signatures
           ? signatures.of("reply", replyKey(annotation.id, reply.id))
@@ -289,10 +331,16 @@ export function cardModel(
         when: formatShortDate(reply.createdAt),
         body: reply.body,
         signature: signed,
+        mine,
+        canRetract: mine && writes,
+        source: reply,
       };
     }),
-    canReply: open && role !== "read",
+    canReply: open && writes,
     ...(awaiting && { awaiting }),
+    canRetract: owners?.[0] === "me" && writes,
+    // Not another's, at a reviewer's: it would designate another text.
+    canReattach: deleted && writes && (role === "edit" || owners?.[0] === "me"),
   };
 }
 
@@ -315,7 +363,9 @@ function same(x: CardModel, y: CardModel): boolean {
     x.when === y.when &&
     x.excerpt === y.excerpt &&
     x.deleted === y.deleted &&
+    x.quote === y.quote &&
     x.seeText === y.seeText &&
+    x.otherText === y.otherText &&
     x.decidedBy?.name === y.decidedBy?.name &&
     verdictKey(x.decidedBy?.signature ?? UNSIGNED) ===
       verdictKey(y.decidedBy?.signature ?? UNSIGNED) &&
@@ -331,6 +381,9 @@ function same(x: CardModel, y: CardModel): boolean {
     x.actions.join(" ") === y.actions.join(" ") &&
     x.canReply === y.canReply &&
     x.awaiting === y.awaiting &&
+    x.tier === y.tier &&
+    x.canRetract === y.canRetract &&
+    x.canReattach === y.canReattach &&
     x.replies.length === y.replies.length &&
     x.replies.every((reply, i) => {
       const other = y.replies[i];
@@ -338,6 +391,11 @@ function same(x: CardModel, y: CardModel): boolean {
         reply.author === other?.author &&
         reply.when === other.when &&
         reply.body === other.body &&
+        reply.mine === other.mine &&
+        reply.canRetract === other.canRetract &&
+        reply.source.id === other.source.id &&
+        reply.source.author === other.source.author &&
+        reply.source.createdAt === other.source.createdAt &&
         verdictKey(reply.signature) === verdictKey(other.signature)
       );
     })

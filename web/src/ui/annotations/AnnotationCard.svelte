@@ -6,7 +6,9 @@ import { t } from "../../i18n/index.js";
 import Icon from "../Icon.svelte";
 import SignatureMark from "./SignatureMark.svelte";
 import type { AnnotationTexts } from "./annotation-texts.js";
-import type { CardModel, ThenText } from "./card-model.js";
+import type { ReattachState } from "./annotations-panel.js";
+import { tierMark } from "./awaiting-nav.js";
+import type { CardModel, CardReply, ThenText } from "./card-model.js";
 
 interface Props {
   card: CardModel;
@@ -30,6 +32,17 @@ interface Props {
   then?: { text: ThenText } | undefined;
   /** Shows or hides that text. */
   onSeeText?: (card: CardModel) => void;
+  /** Asks to retract it, or one of its replies (ADR-0067): the panel
+   * confirms. */
+  onRetract?: (card: CardModel, reply?: CardReply) => void;
+  /** « Reattach… » under way on this card (ADR-0068 DP9): the places
+   * found, the one shown, an error. */
+  reattach?: (ReattachState & { error?: string }) | undefined;
+  /** Its steps: look, the next place, here, on the selection, give up. */
+  onReattach?: (
+    card: CardModel,
+    how: "find" | "next" | "here" | "selection" | "cancel",
+  ) => void;
 }
 const {
   card,
@@ -43,6 +56,9 @@ const {
   onResize,
   then: shown,
   onSeeText,
+  onRetract,
+  reattach,
+  onReattach,
 }: Props = $props();
 
 let replying = $state(false);
@@ -119,7 +135,7 @@ const ICON = { accept: "check", reject: "delete", resolve: "check" } as const;
     <button class="card-head" aria-pressed={active} onclick={(event) => { event.stopPropagation(); onSelect(card.id); }}>
       <strong>{card.author}</strong>
       <span class="verb">{card.verb}</span>
-      {#if card.awaiting === "awaiting"}<span class="awaiting-mark" role="img" aria-label={t().awaiting} title={t().awaiting}></span>{/if}
+      {#if card.awaiting === "awaiting"}<span class="awaiting-mark" class:tiered={card.tier === 1 || card.tier === 2} role="img" aria-label={tierMark(card.tier)} title={tierMark(card.tier)}>{#if card.tier === 1 || card.tier === 2}<span aria-hidden="true">{card.tier === 1 ? t().tierGlyph1 : t().tierGlyph2}</span>{/if}</span>{/if}
     </button>
     <SignatureMark verdict={card.signature} name={card.author} onToggle={onResize} />
     <span class="card-when">{card.when}</span>
@@ -139,6 +155,10 @@ const ICON = { accept: "check", reject: "delete", resolve: "check" } as const;
       {/if}
     </blockquote>
   {/if}
+  {#if card.quote !== undefined}
+    <p class="card-changed">{card.type === "comment" ? t().changedSinceAnnotation : t().changedSinceSuggestion}</p>
+    <blockquote class="card-original">{card.quote}</blockquote>
+  {/if}
   {#if card.deleted}<p class="card-deleted">{t().textDeleted}</p>{/if}
   {#if card.seeText && onSeeText}
     <button class="quiet see-text" aria-expanded={shown !== undefined} onclick={(event) => { event.stopPropagation(); onSeeText(card); }}>{shown ? t().hideAnnotatedText : t().seeAnnotatedText}</button>
@@ -148,13 +168,31 @@ const ICON = { accept: "check", reject: "delete", resolve: "check" } as const;
       </div>
     {/if}
   {/if}
+  {#if card.canReattach && onReattach}
+    <div class="card-reattach-row">
+      {#if reattach}
+        <div class="card-reattach" role="group" aria-label={t().reattach}>
+          <p class="reattach-found">{reattach.count > 0 ? t().reattachFound(reattach.at + 1, reattach.count) : t().reattachNotFound}</p>
+          {#if reattach.error}<p class="reattach-error" role="alert">{reattach.error}</p>{/if}
+          <div class="reattach-actions">
+            {#if reattach.count > 0}<button class="reattach-here" onclick={(event) => { event.stopPropagation(); onReattach(card, "here"); }}>{t().reattachHere}</button>{/if}
+            {#if reattach.count > 1}<button class="quiet reattach-next" onclick={(event) => { event.stopPropagation(); onReattach(card, "next"); }}>{t().reattachNext}</button>{/if}
+            <button class="quiet reattach-selection" onclick={(event) => { event.stopPropagation(); onReattach(card, "selection"); }}>{t().reattachToSelection}</button>
+            <button class="quiet reattach-cancel" onclick={(event) => { event.stopPropagation(); onReattach(card, "cancel"); }}>{t().cancel}</button>
+          </div>
+        </div>
+      {:else}
+        <button class="quiet card-reattach-start" onclick={(event) => { event.stopPropagation(); onReattach(card, "find"); }}>{t().reattach}</button>
+      {/if}
+    </div>
+  {/if}
   {#if card.body}<div class="card-body card-text">{@html texts.html(card.body)}</div>{/if}
   {#if card.note}<div class="card-note card-text">{@html texts.html(card.note)}</div>{/if}
   {#if card.replies.length > 0}
     <ol class="card-thread">
       {#each card.replies as reply}
         <li class="card-reply">
-          <p class="reply-head"><strong class="reply-author">{reply.author}</strong> <SignatureMark verdict={reply.signature} name={reply.author} onToggle={onResize} /> <span class="reply-when">{reply.when}</span></p>
+          <p class="reply-head"><strong class="reply-author">{reply.author}</strong> <SignatureMark verdict={reply.signature} name={reply.author} onToggle={onResize} /> <span class="reply-when">{reply.when}</span>{#if reply.canRetract && onRetract}<button class="quiet reply-retract" aria-label={t().retractReplyLabel} onclick={(event) => { event.stopPropagation(); onRetract(card, reply); }}>{t().retract}</button>{/if}</p>
           <div class="reply-body card-text">{@html texts.html(reply.body)}</div>
         </li>
       {/each}
@@ -193,6 +231,7 @@ const ICON = { accept: "check", reject: "delete", resolve: "check" } as const;
     </div>
   {/if}
   {#if card.status}<p class="card-status">{card.status}{#if card.decidedBy}, {t().decidedBy(card.decidedBy.name)} <SignatureMark verdict={card.decidedBy.signature} name={card.decidedBy.name} onToggle={onResize} />{/if}</p>{/if}
+  {#if card.otherText}<p class="card-other-text">{t().acceptedOtherText}</p>{/if}
   {#if card.lost}<p class="decision-lost">{card.lost}</p>{/if}
   {#if card.conflicts.length > 0}<p class="card-conflict">{t().conflictCard}</p>{/if}
   {#if card.actions.length > 0}
@@ -207,6 +246,11 @@ const ICON = { accept: "check", reject: "delete", resolve: "check" } as const;
           }}><Icon name={ICON[action]} />{LABEL[action]}</button
         >
       {/each}
+    </div>
+  {/if}
+  {#if card.canRetract && onRetract}
+    <div class="card-retract-row">
+      <button class="quiet card-retract" onclick={(event) => { event.stopPropagation(); onRetract(card); }}>{t().retract}</button>
     </div>
   {/if}
 </article>
@@ -293,12 +337,17 @@ const ICON = { accept: "check", reject: "delete", resolve: "check" } as const;
   }
   .card-note,
   .card-status,
+  .card-changed,
   .card-deleted,
   .then-how {
     color: var(--muted);
   }
   .card-deleted {
     font-style: italic;
+  }
+  /* The text it was made on (ADR-0071 CT5): set back from today's. */
+  .card-original {
+    color: var(--muted);
   }
   .see-text {
     display: block;
@@ -353,6 +402,38 @@ const ICON = { accept: "check", reject: "delete", resolve: "check" } as const;
   }
   .card-when {
     margin-left: 0.2rem;
+  }
+  /* Reattaching (ADR-0068 DP9): under « Text deleted », its steps on a
+     line that wraps. */
+  .card-reattach-row {
+    margin-top: 0.35rem;
+  }
+  .reattach-found,
+  .reattach-error {
+    margin: 0 0 0.35rem;
+  }
+  .reattach-found {
+    color: var(--muted);
+  }
+  .reattach-error {
+    color: var(--del);
+  }
+  .reattach-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+  /* Retracting one's own (ADR-0067): quiet, at the card's end, or after
+     the reply's date. */
+  .card-retract-row {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0.35rem;
+  }
+  .reply-retract {
+    margin-left: 0.4rem;
+    padding: 0 0.35rem;
+    font-size: 0.8rem;
   }
   /* An annotation's text, rendered (ADR-0047): tight, in the card's width;
      its elements come from {@html}, out of this component's scope. */
@@ -430,6 +511,18 @@ const ICON = { accept: "check", reject: "delete", resolve: "check" } as const;
     height: 0.55rem;
     border-radius: 50%;
     background: var(--pencil);
+  }
+  /* Why (ADR-0074 PT14): on my text, or a reply. */
+  .awaiting-mark.tiered {
+    width: auto;
+    height: auto;
+    min-width: 1rem;
+    padding: 0 0.2rem;
+    border-radius: 999px;
+    color: var(--on-pencil);
+    font-size: 0.7rem;
+    line-height: 1rem;
+    text-align: center;
   }
   .reply-text {
     width: 100%;

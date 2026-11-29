@@ -6,6 +6,7 @@ import {
 } from "obsidian";
 import { createKeyring } from "../../web/lib/src/index.js";
 import {
+  type AsideStore,
   type DocumentLock,
   type DocumentTarget,
   type IdentityKeys,
@@ -13,6 +14,7 @@ import {
   type KeyringLock,
   KeyringSession,
   PSEUDONYM_KEY,
+  asideStore,
   documentIdentity,
   identityKeys,
   mountHome,
@@ -74,7 +76,13 @@ export interface KeyringHost {
  * views (M7), and the key they sign with. */
 export class VaultKeyring {
   private keyringOf:
-    | { server: string; env: Promise<KeyringEnvironment | undefined> }
+    | {
+        server: string;
+        env: Promise<KeyringEnvironment | undefined>;
+        /** What the vault's views set aside, shared with the person's
+         * other devices (ADR-0073), at the keyring's server. */
+        aside: Promise<AsideStore | undefined>;
+      }
     | undefined;
   /** Its session; replaced by an association with the identity. */
   private session: Promise<KeyringSession | undefined> =
@@ -111,6 +119,7 @@ export class VaultKeyring {
   /** The session closed, the plugin unloaded. */
   close(): void {
     void this.session.then((session) => session?.close());
+    void this.keyringOf?.aside.then((store) => store?.close());
   }
 
   /** M1, M2: the vault's keyring on the server of the settings, its
@@ -149,7 +158,29 @@ export class VaultKeyring {
         };
       })
       .catch(() => undefined);
-    this.keyringOf = { server, env };
+    void this.keyringOf?.aside.then((store) => store?.close());
+    this.keyringOf = {
+      server,
+      env,
+      aside: env.then((opened) =>
+        opened
+          ? asideStore(
+              opened,
+              server,
+              () => this.session,
+              // As « Mes documents » creates one: the settings' account.
+              () =>
+                createKeyring(
+                  server,
+                  requestFetch(
+                    (param) => this.host.request(param),
+                    this.host.settings.auth(),
+                  ),
+                ),
+            )
+          : undefined,
+      ),
+    };
     this.reopenSession();
     return env;
   }
@@ -255,6 +286,7 @@ export class VaultKeyring {
       this.ensure(),
       this.identity,
     ]);
+    const aside = await (this.keyringOf?.aside ?? Promise.resolve(undefined));
     const trust = settings.trust();
     const server = settings.serverSet();
     const target = await documentIdentity({
@@ -286,6 +318,7 @@ export class VaultKeyring {
     });
     return {
       ...target,
+      ...(aside && { asideStore: aside }),
       openHome: () => void this.host.track(this.host.showMyDocuments()),
     };
   }

@@ -6,6 +6,43 @@ Form: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions: 
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-11-29
+
+### Added
+
+- « To answer » walks by priority: annotations on your text, then replies in your threads, then the rest, with a count per tier. ▾ or a command switches back to the text's order; ▾ also picks the names you write under.
+
+### Changed
+
+- On a long document, the bar over the text and the Who wrote legend stay under the view's header as you scroll; the legend's × turns Who wrote off. In a narrow view with the page's editor, the formatting bar shows while you write, the header shrinks, and « Write here » brings them back where you read.
+- « Nothing to add » holds on all your devices that share « My documents ».
+- Another person's name no longer hides the text: it folds into a small flag of their color a few seconds after they act, and shows on hover.
+- The editor shows character references such as `&amp;` as their character, as reading does.
+- A note shared from a document is named after its first heading as reading shows it: `# Fish &amp; *Chips*` gives « Fish & Chips ». A note named the old way is renamed.
+
+## [0.9.0] - 2026-11-27
+
+### Added
+
+- An annotation keeps the text it was made on. When that text changes, its card says so and shows the original. Annotations written before this version don't have it, and an older Collab Link shows the new ones as unsigned.
+- An annotation follows its text when an editor moves it: drag and drop, « Move line up / down », a section moved, cut and paste within the note. Undoing the move brings it back.
+- « Reattach… » on an annotation whose text was deleted: it finds where the text went, or where the same text is now, and reattaches the annotation there.
+- A suggestion whose text moved is accepted where the text now is. A closed suggestion says when it was accepted on another text than the one proposed.
+- Links to a section in annotations and replies (`[text](#heading)`, `[[#heading]]`), with the document's headings offered as you type.
+- Back and forward: Alt+← and Alt+→ (⌃- and ⌃⇧- on a Mac) return to where you were after a link, the outline, ‹ › or F8. Two commands to bind to keys do the same.
+- A click on someone's dot, beside the title, shows their cursor.
+- Retract your own annotation or reply. The confirmation says it stays in the document's history.
+
+### Changed
+
+- The tooltips of the ‹ › arrows and the help's « Shortcuts » show F8 and Shift+F8.
+
+### Fixed
+
+- Annotating a passage that ends with an emoji works.
+- In the margin, a card whose text was deleted comes last instead of out of reach.
+- An acceptance no longer waits for ever for an editor's text that never reached the server.
+
 ## [0.8.5] - 2026-11-24
 
 ### Changed

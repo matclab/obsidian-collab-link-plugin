@@ -25,6 +25,7 @@ export {
   annotatedText,
   annotatedTextAt,
 } from "./annotated-text.js";
+export { type Place, placesOf } from "./where-it-went.js";
 export {
   type AuthorRun,
   type Insertion,

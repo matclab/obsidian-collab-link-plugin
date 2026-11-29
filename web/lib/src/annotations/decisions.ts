@@ -4,7 +4,7 @@
  * class the server journaled for that annotation. Pure: no network —
  * records come in as bytes with their seq. */
 
-import { changeIdSpans } from "./detached.js";
+import { changeDependencies, changeIdSpans } from "./detached.js";
 
 export type Decision = "accept" | "reject" | "resolve";
 
@@ -239,7 +239,12 @@ export class LocalDecisions {
    * once, unsigned. */
   constructor(
     private readonly log: DecisionLog,
-    private readonly publish: (record: Uint8Array) => void,
+    /** `after`: what the record waits for, the dependencies of the change
+     * it carries (O-44; none without one). */
+    private readonly publish: (
+      record: Uint8Array,
+      after: readonly { peer: string; counter: number }[],
+    ) => void,
     private readonly newId: () => string = () => crypto.randomUUID(),
     private readonly maxRecordBytes = Number.POSITIVE_INFINITY,
     private readonly seal?: (proposal: Proposal) => Promise<Uint8Array>,
@@ -269,16 +274,17 @@ export class LocalDecisions {
     const room = this.seal ? SIG_BYTES_IN_RECORD : 0;
     if (record.length + room > this.maxRecordBytes) return false;
     this.mine.set(annotationId, proposal);
+    const after = change ? changeDependencies(change) : [];
     const seal = this.seal;
     if (!seal) {
-      this.publish(record);
+      this.publish(record, after);
       return true;
     }
     const signing = seal(proposal).catch(() => undefined);
     this.queue = this.queue.then(async () => {
       const sig = await signing;
       if (this.closed) return;
-      this.publish(sig ? encodeProposal({ ...proposal, sig }) : record);
+      this.publish(sig ? encodeProposal({ ...proposal, sig }) : record, after);
     });
     return true;
   }

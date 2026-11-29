@@ -56,28 +56,40 @@ export function annotatedTextAt(
 
 /** What `anchor`, empty today, covered at a past version (TA2), or TA5. */
 function earlier(contentDoc: LoroDoc, anchor: RangeAnchor): AnnotatedText {
+  const then = emptied(contentDoc, anchor);
+  if (!then) return UNAVAILABLE;
+  const emptying = then.changes[then.index] as Change;
+  return {
+    kind: "then",
+    text: then.text,
+    deletedBy: emptying.peer,
+    deletedAt: emptying.timestamp,
+  };
+}
+
+/** The text `anchor`, empty today, covered last, and the change that
+ * emptied it: `changes[index]`, in `causalOrder` — found by bisection on
+ * the prefixes (TA2). `undefined` if the history doesn't say (TA5). */
+export function emptied(
+  contentDoc: LoroDoc,
+  anchor: RangeAnchor,
+): { text: string; changes: Change[]; index: number } | undefined {
   const changes = causalOrder(contentDoc);
   // Before both its characters exist, the range covers nothing: the
   // first prefix holding them, found without a copy.
   const first = holding(changes, anchor);
   let hi = changes.length; // covers nothing: today's text
-  if (first === undefined || first >= hi) return UNAVAILABLE;
+  if (first === undefined || first >= hi) return undefined;
   let lo = first;
   let text = coveredAt(contentDoc, changes, lo, anchor);
-  if (text === undefined) return UNAVAILABLE;
+  if (text === undefined) return undefined;
   while (hi - lo > 1) {
     const mid = Math.floor((lo + hi) / 2);
     const covered = coveredAt(contentDoc, changes, mid, anchor);
     if (covered === undefined) hi = mid;
     else [lo, text] = [mid, covered];
   }
-  const emptying = changes[lo] as Change;
-  return {
-    kind: "then",
-    text,
-    deletedBy: emptying.peer,
-    deletedAt: emptying.timestamp,
-  };
+  return { text, changes, index: lo };
 }
 
 /** The text in `doc` between `anchor`'s cursors, exactly resolved; none
@@ -88,6 +100,20 @@ function coveredIn(doc: LoroDoc, anchor: RangeAnchor): string | undefined {
   return doc.getText("content").toString().slice(range.start, range.end);
 }
 
+/** A copy of `doc` at the version of the first `length` changes; the
+ * caller frees it. */
+export function forkAtPrefix(
+  doc: LoroDoc,
+  changes: readonly Change[],
+  length: number,
+): LoroDoc {
+  const reached = new Map<PeerID, number>();
+  for (const change of changes.slice(0, length)) {
+    reached.set(change.peer, change.counter + change.length);
+  }
+  return doc.forkAt(doc.vvToFrontiers(new VersionVector(reached)));
+}
+
 /** The same, at the version of the first `length` changes, on a copy. */
 function coveredAt(
   doc: LoroDoc,
@@ -95,12 +121,8 @@ function coveredAt(
   length: number,
   anchor: RangeAnchor,
 ): string | undefined {
-  const reached = new Map<PeerID, number>();
-  for (const change of changes.slice(0, length)) {
-    reached.set(change.peer, change.counter + change.length);
-  }
   count("annotations.textThen");
-  const fork = doc.forkAt(doc.vvToFrontiers(new VersionVector(reached)));
+  const fork = forkAtPrefix(doc, changes, length);
   try {
     return coveredIn(fork, anchor);
   } finally {

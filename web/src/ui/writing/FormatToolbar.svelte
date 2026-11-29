@@ -260,7 +260,7 @@ function arrows(event: KeyboardEvent): void {
       <button class="format-control hide-toolbar quiet" tabindex="-1" aria-label={t().hideToolbar} title={t().hideToolbar} onmousedown={keep} onclick={(event) => toggle(event, false)}><Icon name="collapse" /></button>
     </div>
   {:else}
-    <button class="show-toolbar quiet" aria-label={t().showToolbar} title={t().showToolbar} onclick={(event) => toggle(event, true)}><Icon name="format" /></button>
+    <button class="show-toolbar quiet" aria-label={t().showToolbar} title={t().showToolbar} onmousedown={keep} onclick={(event) => toggle(event, true)}><Icon name="format" /></button>
   {/if}
 </div>
 
@@ -272,6 +272,14 @@ function arrows(event: KeyboardEvent): void {
   @container document-view (max-width: 56.25rem) {
     .toolbar-help-label {
       display: none;
+    }
+    /* One line at 390 px, collapse button included: the line sticks
+       under the header while one writes (ADR-0075, OD2). */
+    .format-control {
+      padding-inline: 0.5rem;
+    }
+    .paragraph-style {
+      max-width: 6.5rem;
     }
   }
   /* First in the bar over the text, which aligns the rest to the right. */

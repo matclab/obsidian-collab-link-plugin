@@ -49,15 +49,13 @@ export function attachAuthorshipView(options: {
   annotationsDoc: LoroDoc;
   /** The view's element: told `authorship-on`. */
   parent: HTMLElement;
-  views: Pick<ViewSwitch, "bar" | "mode" | "onMode"> & {
+  views: Pick<ViewSwitch, "bar" | "head" | "mode" | "onMode"> & {
     /** Its blocks get a bar each while shown (ADR-0059 §6). */
     preview?: Pick<Preview, "visible" | "root" | "onRendered">;
   };
   /** The view is narrow (default: never, unmeasured). */
   narrow?: ScreenQuery;
   schedule?: (run: () => void) => void;
-  /** Where the legend sticks, under the view's header (default: 0). */
-  readingTop?: () => number;
 }): AuthorshipView {
   const { editor, contentDoc, parent, views } = options;
   const { view } = editor;
@@ -72,8 +70,12 @@ export function attachAuthorshipView(options: {
   views.bar.append(toggle);
   const place = document.createElement("div");
   place.className = "authorship-legend";
-  views.bar.after(place);
-  const legend = mount(Legend, { target: place, props: {} });
+  // Last in what sticks under the header (ADR-0075, OD1).
+  views.head.append(place);
+  const legend = mount(Legend, {
+    target: place,
+    props: { onOff: () => switchOn(false) },
+  });
 
   const { preview } = views;
   let pointed: number | undefined;
@@ -130,7 +132,6 @@ export function attachAuthorshipView(options: {
         ];
       }
     }
-    place.style.top = `${options.readingTop?.() ?? 0}px`;
     legend.show(
       [...persons.values()].sort(byColor),
       designated,
@@ -264,8 +265,7 @@ export function attachAuthorshipView(options: {
       later();
     }
   };
-  toggle.addEventListener("click", () => {
-    const on = !authorship.on();
+  const switchOn = (on: boolean) => {
     authorship.setOn(on);
     listen(on);
     if (!on) {
@@ -273,7 +273,8 @@ export function attachAuthorshipView(options: {
       pointedBlock = undefined;
     }
     apply();
-  });
+  };
+  toggle.addEventListener("click", () => switchOn(!authorship.on()));
   preview?.onRendered(() => {
     if (!authorship.on()) return;
     barsStale = true;

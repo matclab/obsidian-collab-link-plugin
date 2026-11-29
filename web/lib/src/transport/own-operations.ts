@@ -18,14 +18,18 @@ export type Span = { id: { peer: PeerID; counter: number }; len: number };
 export function ownSpans(
   runtime: ChannelRuntime,
   head: ChannelRuntime["adopted"][number] | undefined,
+  /** Per own peer, where a hold stops the publication (O-44): what was
+   * written from there waits. */
+  held?: ReadonlyMap<PeerID, number>,
 ): Span[] {
   const spans: Span[] = [];
   const current = runtime.doc.oplogVersion();
   for (const peer of runtime.ownPeers) {
     const start = runtime.ackedOwn.get(peer) ?? 0;
-    const end = head
+    const upTo = head
       ? (head.ownBefore.get(peer) ?? 0)
       : (current.get(peer) ?? 0);
+    const end = held ? Math.min(upTo, held.get(peer) ?? 0) : upTo;
     if (end > start)
       spans.push({ id: { peer, counter: start }, len: end - start });
   }

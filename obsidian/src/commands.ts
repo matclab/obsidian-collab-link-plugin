@@ -113,6 +113,25 @@ export function addCommands(plugin: Plugin, host: CommandsHost): void {
         activeView()?.stepAwaiting(by, checking) ?? false,
     });
   }
+  // ADR-0074 PT16: by priority, or in the text's order.
+  plugin.addCommand({
+    id: "toggle-awaiting-tiers",
+    name: t().toggleAwaitingTiers,
+    checkCallback: (checking) =>
+      activeView()?.toggleAwaitingTiers(checking) ?? false,
+  });
+  // ADR-0069: where a jump left.
+  for (const [id, name, by] of [
+    ["previous-position", t().previousPosition, -1],
+    ["next-position", t().nextPosition, 1],
+  ] as const) {
+    plugin.addCommand({
+      id,
+      name,
+      checkCallback: (checking) =>
+        activeView()?.stepPosition(by, checking) ?? false,
+    });
+  }
   plugin.addCommand({
     id: "share-note",
     name: t().pluginShareNote,

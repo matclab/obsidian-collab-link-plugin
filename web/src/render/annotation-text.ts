@@ -1,9 +1,11 @@
 // The text of an annotation — a comment, a suggestion's note, a reply — as
 // HTML (ADR-0047): a subset of the preview's Markdown, pure and synchronous,
-// no link inside the document, no image, no id.
+// no image, no id; of the links inside the document, only those to a
+// section (ADR-0070), which the view follows.
 import MarkdownIt from "markdown-it";
-import type { MarkdownIt as Md, StateBlock } from "markdown-it";
+import type { MarkdownIt as Md, StateBlock, StateInline } from "markdown-it";
 import { LEAVES_DOCUMENT, highlights, leavingHref } from "./render.js";
+import { readWikilink } from "./wikilink.js";
 
 type PluginSimple = (md: Md) => void;
 
@@ -45,16 +47,29 @@ const footnoteDefinitionsAsText: PluginSimple = (md) => {
   );
 };
 
-/** A link is an `<a>` only when its address leaves the document
- * (`leavingHref`, ADR-0047 §4), in a new tab, its title dropped; any other
- * is its text. The opening's choice is kept on its token for the closing:
- * links don't nest, the last opened is this one's. */
-const linksLeavingOnly: PluginSimple = (md) => {
+/** A link to a section (ADR-0070, SL2): no target, no id; the view
+ * intercepts it, the address never changes (ADR-0021 §3). */
+const sectionLink = (escapeHtml: (text: string) => string, href: string) =>
+  `<a class="heading-link" href="${escapeHtml(href)}">`;
+
+/** `#x`, `x` not empty: a link to a section, which the view looks for at
+ * the click (SL1). */
+const isSection = (href: string) => href.length > 1 && href.startsWith("#");
+
+/** A link is an `<a>` when its address leaves the document (`leavingHref`,
+ * ADR-0047 §4), in a new tab, its title dropped, or when it leads to a
+ * section (ADR-0070); any other is its text. The opening's choice is kept
+ * on its token for the closing: links don't nest, the last opened is this
+ * one's. */
+const linksLeavingOrToSections: PluginSimple = (md) => {
   const escapeHtml = md.utils.escapeHtml;
   md.renderer.rules.link_open = (tokens, idx) => {
     const token = tokens[idx];
-    const href = leavingHref(String(token?.attrGet("href") ?? ""));
-    if (token) token.meta = { ...token.meta, leaves: href !== null };
+    const written = String(token?.attrGet("href") ?? "");
+    const href = leavingHref(written);
+    const section = href === null && isSection(written);
+    if (token) token.meta = { ...token.meta, shown: href !== null || section };
+    if (section) return sectionLink(escapeHtml, written);
     return href === null
       ? ""
       : `<a href="${escapeHtml(href)}"${LEAVES_DOCUMENT}>`;
@@ -62,10 +77,34 @@ const linksLeavingOnly: PluginSimple = (md) => {
   md.renderer.rules.link_close = (tokens, idx) => {
     for (let i = idx - 1; i >= 0; i--) {
       if (tokens[i]?.type === "link_open") {
-        return tokens[i]?.meta?.leaves ? "</a>" : "";
+        return tokens[i]?.meta?.shown ? "</a>" : "";
       }
     }
     return "";
+  };
+};
+
+/** Obsidian's `[[#x]]`, as the preview reads it (`readWikilink`): a link
+ * to a section (SL1), its alias or its path shown; `[[note]]`, a block,
+ * an embed stay as written. */
+const sectionWikilinks: PluginSimple = (md) => {
+  md.inline.ruler.before("link", "wikilink", (state: StateInline, silent) => {
+    const found = readWikilink(state.src, state.pos);
+    if (!found || found.kind !== "heading" || found.end > state.posMax) {
+      return false;
+    }
+    if (!silent) {
+      const token = state.push("section_wikilink", "", 0);
+      token.meta = { href: `#${encodeURIComponent(found.path.join("#"))}` };
+      token.content = found.shown;
+    }
+    state.pos = found.end;
+    return true;
+  });
+  md.renderer.rules.section_wikilink = (tokens, idx) => {
+    const token = tokens[idx];
+    const href = String(token?.meta?.href ?? "");
+    return `${sectionLink(md.utils.escapeHtml, href)}${md.utils.escapeHtml(token?.content ?? "")}</a>`;
   };
 };
 
@@ -94,7 +133,8 @@ const md = new MarkdownIt("commonmark", {
   .enable("strikethrough")
   .use(highlights)
   .use(footnoteDefinitionsAsText)
-  .use(linksLeavingOnly)
+  .use(sectionWikilinks)
+  .use(linksLeavingOrToSections)
   .use(imagesAsText);
 
 export function renderAnnotationText(text: string): string {

@@ -1,5 +1,6 @@
 import { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { outlineOfText } from "../outline/outline.js";
 import { count } from "../perf/index.js";
 
 /** How far into the text the title is looked for: a
@@ -9,14 +10,15 @@ export const TITLE_SCAN = 4096;
 const HEADING = /^ {0,3}#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$/m;
 
 /** The document's title as the header shows it: its first Markdown
- * heading near the start, or none. Never put in the tab's title: that
- * goes to the browser's history, often synced. */
+ * heading near the start, as the preview shows it (its markup hidden, as in
+ * the outline), or none. Never put in the tab's title: that goes to the
+ * browser's history, often synced. */
 export function documentTitle(text: string): string | undefined {
   const scanned = text.slice(0, TITLE_SCAN);
   for (let at = 0; ; ) {
     const match = HEADING.exec(scanned.slice(at));
     if (!match) return undefined;
-    const title = match[1]?.trim();
+    const title = match[1]?.trim() && outlineOfText(match[0])[0]?.text;
     if (title) return title;
     at += (match.index ?? 0) + match[0].length + 1;
   }

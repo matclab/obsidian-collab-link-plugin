@@ -76,6 +76,73 @@ export function createDetachedChange(
   }
 }
 
+/** The change an acceptance carries (ADR-0068 DP6): the annotation's
+ * proposed text, decoded from its change, made again on `contentDoc` now
+ * by its suggestion peer, where D-16 puts it — an addition's point, right
+ * after a substitution's last character, as they resolve now. Its text
+ * enters where the annotation's range stands, not where the reviewer
+ * made it: text moved since and re-anchored is followed. Same operation
+ * ids as the annotation's change, which never enters `content` (only the
+ * winning proposal's does, D-26). What can't be made again — not valid
+ * (invalid, pending, already present), no range — is the annotation's
+ * change as it is, which the decision's rules settle as before.
+ * `undefined` for a type that carries none. */
+export function acceptanceChange(
+  contentDoc: LoroDoc,
+  annotation: {
+    id: string;
+    type: string;
+    change?: Uint8Array;
+    range: { start: number; end: number } | null;
+  },
+): Uint8Array | undefined {
+  const { id, type, change, range } = annotation;
+  if (type !== "addition" && type !== "substitution") return undefined;
+  if (!change || !range) return change;
+  const verdict = checkDetachedChange(contentDoc, id, change);
+  if (verdict.kind !== "valid") return change;
+  const at = type === "addition" ? range.start : range.end;
+  return createDetachedChange(contentDoc, id, at, verdict.text);
+}
+
+/** The text a change inserts, read on a copy of `contentDoc` at the state
+ * it was made on — so even once a change of the same ids is in the text
+ * (an acceptance's, ADR-0068 DP6): what a closed card compares (DP8).
+ * Costs a copy of the history: on a difference of bytes only. `undefined`
+ * if it isn't valid, or was made on text `contentDoc` doesn't hold. */
+export function changeText(
+  contentDoc: LoroDoc,
+  annotationId: string,
+  change: Uint8Array,
+): string | undefined {
+  const meta = decodeMeta(change);
+  if (!meta || meta.mode !== "update") return undefined;
+  const version = contentDoc.oplogVersion();
+  const held = meta.startFrontiers.every(
+    ({ peer, counter }) => (version.get(peer) ?? 0) > counter,
+  );
+  if (!held) return undefined;
+  const fork = contentDoc.forkAt(meta.startFrontiers);
+  try {
+    const verdict = checkDetachedChange(fork, annotationId, change);
+    return verdict.kind === "valid" ? verdict.text : undefined;
+  } finally {
+    fork.free();
+  }
+}
+
+/** What `change` was made on: the operations of `content` its first
+ * piece depends on (its start frontiers), read without importing it —
+ * what a proposal or an annotation that carries it waits for, if this
+ * client wrote them (O-44). None for what isn't a Loro update. */
+export function changeDependencies(
+  change: Uint8Array,
+): { peer: string; counter: number }[] {
+  const meta = decodeMeta(change);
+  if (!meta) return [];
+  return meta.startFrontiers.map(({ peer, counter }) => ({ peer, counter }));
+}
+
 export type DetachedVerdict =
   /** One insertion into `content`, of `text`, and nothing else. */
   | { kind: "valid"; text: string }

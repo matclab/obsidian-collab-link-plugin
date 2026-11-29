@@ -283,6 +283,22 @@ export class BulletWidget extends WidgetType {
   }
 }
 
+/** A character reference's character (`&amp;`), in place of its source. */
+export class EntityWidget extends WidgetType {
+  constructor(readonly character: string) {
+    super();
+  }
+  override eq(other: EntityWidget): boolean {
+    return other.character === this.character;
+  }
+  override toDOM(): HTMLElement {
+    const shown = document.createElement("span");
+    shown.className = "cm-live-entity";
+    shown.textContent = this.character;
+    return shown;
+  }
+}
+
 /** A callout's header, in place of its markup: its family's icon, decorative,
  * then its default title when it has
  * none — text of the document, not of the page, never translated. */

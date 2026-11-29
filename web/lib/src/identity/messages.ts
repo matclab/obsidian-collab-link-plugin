@@ -74,6 +74,8 @@ export interface AnnotationFields {
   createdAt: unknown;
   body?: unknown;
   note?: unknown;
+  /** ADR-0071 CT2. */
+  quote?: unknown;
   change?: unknown;
 }
 
@@ -82,8 +84,8 @@ export function annotationMessage(
   id: unknown,
   fields: AnnotationFields,
 ): Uint8Array | undefined {
-  const { type, author, createdAt, body, note, change } = fields;
-  const texts = optionalTexts({ body, note });
+  const { type, author, createdAt, body, note, quote, change } = fields;
+  const texts = optionalTexts({ body, note, quote });
   if (
     !isText(type) ||
     !isText(author) ||

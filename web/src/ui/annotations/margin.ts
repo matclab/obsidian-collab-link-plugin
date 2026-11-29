@@ -22,9 +22,6 @@ export interface MarginPlace {
   keys: EventTarget;
   narrow?: ScreenQuery;
   wide?: ScreenQuery;
-  /** How far down the view's sticky header reaches: what sticks over the
-   * text stops under it (ADR-0059 §4). */
-  readingTop?: () => number;
 }
 
 /** The annotations' layout on the page: on
@@ -114,7 +111,7 @@ export function attachMargin(options: {
     }
   };
 
-  const NOWHERE = Number.MAX_SAFE_INTEGER / 2; // no passage: last
+  const NOWHERE = Number.POSITIVE_INFINITY; // no passage: last
   // Where a passage stands: in the editor, from its marks' positions; in
   // the preview, from its marks there, else its block. Ids
   // come from any reviewer: compared, never put in a selector.

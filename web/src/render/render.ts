@@ -653,6 +653,21 @@ export function leavingHref(href: string): string | null {
   return md.validateLink(url) && LEAVES.test(url) ? url : null;
 }
 
+/** The character `source`, a whole character reference (`&amp;`), stands
+ * for in the preview, read by its own rule; undefined where the preview
+ * keeps the text (`&foo;`, `&#99999999;`). For the editor. */
+export function decodedEntity(source: string): string | undefined {
+  if (!/^&[^&;\s]+;$/.test(source)) return undefined;
+  // A single text: `text_join` has merged the entity's own token into it.
+  const tokens = md.parseInline(source, {})[0]?.children ?? [];
+  const [token] = tokens;
+  return tokens.length === 1 &&
+    token?.type === "text" &&
+    token.content !== source
+    ? token.content
+    : undefined;
+}
+
 export function renderMarkdown(
   source: string,
   grantedImage: GrantedImage = NONE_GRANTED,

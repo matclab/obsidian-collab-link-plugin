@@ -955,6 +955,52 @@ try {
   );
   mover.close?.();
 
+  // 13 bis. A line moved by Obsidian's command (ADR-0068, phase 44c): its
+  // transaction is marked `move.line`, as CodeMirror's; a comment on the
+  // line it moves follows its text.
+  const lines = await newDocument();
+  await openLink(lines.links.edit);
+  const liner = await lib.openLink(lines.links.edit);
+  const linerText = liner.content.getText("content");
+  linerText.insert(0, "one\ntwo\nthree\n");
+  liner.content.commit();
+  const onTwo = lib.createAnnotation(liner.content, liner.annotations, {
+    type: "comment",
+    start: 4,
+    end: 7,
+    author: "a reviewer",
+    body: "on two",
+  });
+  await until("the lines in the view", async () =>
+    (await docText())?.includes("three"),
+  );
+  await viewEditor(`(cm) => {
+    cm.focus();
+    cm.dispatch({ selection: { anchor: 1 } });
+  }`);
+  await page.evaluate(() =>
+    app.commands.executeCommandById("editor:swap-line-down"),
+  );
+  await until("the move reaches the other", () =>
+    linerText.toString().startsWith("two\n"),
+  );
+  const lineFollowed = await until("the comment's anchors", () => {
+    const range = lib.resolveAnnotation(
+      liner.content,
+      liner.annotations,
+      onTwo,
+    )?.range;
+    return range && range.end > range.start && range;
+  });
+  expectThat(
+    "a line moved by Obsidian's command: a comment on the moved text follows it",
+    linerText.toString() === "two\none\nthree\n" &&
+      linerText.toString().slice(lineFollowed.start, lineFollowed.end) ===
+        "two",
+    JSON.stringify({ text: linerText.toString(), lineFollowed }),
+  );
+  liner.close?.();
+
   // 14. « Mes documents » and the identity (phase 18m): kept in the vault,
   // signed in by the system's browser, its return by obsidian://; a note
   // then opened enters the list, and a comment reads verified, under the

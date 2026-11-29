@@ -3,6 +3,7 @@ import { constructName } from "../../editor/construct-name.js";
 import type { ConstructId } from "../../editor/constructs.js";
 import { t } from "../../i18n/index.js";
 import { renderMarkdown, setRenderedHtml } from "../../render/index.js";
+import { awaitingKeys } from "../annotations/awaiting-nav.js";
 import { createDialog } from "../dialogs/dialog.js";
 import Help from "./WritingHelp.svelte";
 import { shortcutLabels } from "./format-toolbar.js";
@@ -204,6 +205,13 @@ export function helpShortcuts(mac: boolean): { keys: string; what: string }[] {
       keys: `${mac ? "⌘" : t().keyCtrl}+${t().keyClick}`,
       what: t().helpFollow,
     },
+    // What awaits my reply (ADR-0050 §5, `awaiting-nav.ts`).
+    {
+      keys: `${awaitingKeys(mac).next}, ${awaitingKeys(mac).previous}`,
+      what: t().helpStepAwaiting,
+    },
+    // Where a jump left (ADR-0069, `navigation/jump-keys.ts`).
+    { keys: mac ? "⌃- ⌃⇧-" : `${t().keyAlt}+← →`, what: t().helpJumpBack },
   ];
 }
 

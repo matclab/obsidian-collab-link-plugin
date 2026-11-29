@@ -25,8 +25,10 @@ export {
 } from "./identity/identity-keys.js";
 export {
   type KeyringEnvironment,
+  asideStore,
   sessionOptions,
 } from "./keyring/environment.js";
+export type { AsideStore } from "./keyring/aside-store.js";
 export { KeyringSession } from "./keyring/session.js";
 export { type HomeView, mountHome } from "./keyring/home.js";
 export { ACCOUNT_CHANNEL, SIGN_IN_CHANNEL } from "./account/channels.js";

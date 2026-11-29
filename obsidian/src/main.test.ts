@@ -34,9 +34,8 @@ import {
   rememberLink,
 } from "../../web/lib/src/index.js";
 import { FakeKeyringServer } from "../../web/lib/src/keyring/test-support/fake-keyring-server.js";
-import { ActivityCount } from "../../web/lib/src/transport/test-support/activity-count.js";
 import { eventually } from "../../web/lib/src/transport/test-support/eventually.js";
-import { FakeServer } from "../../web/lib/src/transport/test-support/fake-server.js";
+import type { FakeServer } from "../../web/lib/src/transport/test-support/fake-server.js";
 import {
   type KeyringLock,
   openDocument,
@@ -45,8 +44,7 @@ import {
 } from "../../web/src/embed.js";
 import { DOCUMENT_VIEW, DocumentLeafView } from "./leaf-view.js";
 import { secretId, withFormerIds } from "./link-store.js";
-import type { LiveViews } from "./live-views.js";
-import CollabLink from "./main.js";
+import type CollabLink from "./main.js";
 import { MY_DOCUMENTS_VIEW, MyDocumentsView } from "./my-documents-view.js";
 import { formatVersion, readHeader, writeHeader } from "./note-header.js";
 import { deviceSealKey } from "./seal-key.js";
@@ -60,148 +58,18 @@ import {
   notices,
   setFakeLanguage,
 } from "./test-support/obsidian.js";
+import {
+  ORIGIN,
+  allAcked,
+  loaded,
+  loadedPlugins,
+  newLinks,
+  notes,
+  twoNotes,
+  typeIn,
+  views,
+} from "./test-support/plugin-harness.tests.js";
 import type { VaultKeyring } from "./vault-keyring.js";
-
-const ORIGIN = "https://collab.test";
-
-async function newLinks(id: string) {
-  const created = await createDocument(ORIGIN, async () =>
-    Response.json({ document_id: id }),
-  );
-  return documentLinks(
-    `${ORIGIN}/`,
-    id,
-    created.keyMaterial,
-    created.editSecret,
-  );
-}
-
-type Opened = Awaited<ReturnType<typeof openDocument>>;
-
-/** The plugin, loaded in a fake Obsidian, its documents on a fake server;
- * a name already chosen (no dialog). */
-async function loaded({
-  named = true,
-  app = new FakeApp(),
-  server = new FakeServer(),
-  data = undefined as unknown,
-  before = (_plugin: CollabLink) => {},
-} = {}) {
-  const plugin = new CollabLink(app as never, { id: "collab-link" } as never);
-  // What runs out of the test's hands, counted (AGENTS.md §1.6): the
-  // plugin's timers and its documents' connections; its requests apart,
-  // « Mes documents » keeping far timers (a token's end) a test can't wait
-  // for.
-  const activity = new ActivityCount();
-  const requests = new ActivityCount();
-  plugin.setTimer = activity.timers(plugin.setTimer);
-  (plugin as unknown as { data: unknown }).data =
-    data ??
-    (named ? { preferences: { "obsidian-collab:pseudonym": "alice" } } : null);
-  const opened: {
-    options: Parameters<typeof openDocument>[0];
-    document: Opened;
-  }[] = [];
-  plugin.openDocument = async (options) => {
-    const document = await openDocument({
-      ...options,
-      socketFactory: () => server.connect(),
-      activity,
-    });
-    opened.push({ options, document });
-    return document;
-  };
-  plugin.exportDelayMs = 10;
-  // The server's creation, and the brief connection of a share.
-  const created: string[] = [];
-  plugin.request = async (param) => {
-    // The server's configuration, read for its push key (ADR-0060 §5):
-    // none here, and not a creation.
-    if (param.url.endsWith("/config.json")) {
-      return { status: 404, headers: {}, text: "", json: null } as never;
-    }
-    created.push(JSON.stringify(param));
-    const id = `shared-${created.length}`;
-    return {
-      status: 200,
-      headers: {},
-      text: JSON.stringify({ document_id: id }),
-      json: { document_id: id },
-      arrayBuffer: new ArrayBuffer(0),
-    } as never;
-  };
-  plugin.connect = (url) =>
-    openLink(url, { socketFactory: () => server.connect() });
-  before(plugin);
-  plugin.request = requests.counted(plugin.request);
-  await plugin.onload();
-  loadedPlugins.push(plugin);
-  const command = (id: string) => {
-    const found = (
-      plugin as unknown as {
-        commands: {
-          id: string;
-          name: string;
-          callback?: () => void;
-          checkCallback?: (checking: boolean) => boolean | undefined;
-        }[];
-      }
-    ).commands.find((c) => c.id === id);
-    if (!found) throw new Error(`no command ${id}`);
-    return found;
-  };
-  /** Runs "Open a link" with `text` pasted, and waits for its note's view
-   * to show the document, unless that waits for the user. */
-  const paste = async (text: string, { shown = true } = {}) => {
-    command("open-link").callback?.();
-    const modal = document.querySelector<HTMLElement>(".modal");
-    const input = modal?.querySelector<HTMLInputElement>("input");
-    if (!input) throw new Error("no field for the link");
-    input.value = text;
-    modal?.querySelector<HTMLButtonElement>("button")?.click();
-    await plugin.settled();
-    if (shown) await Promise.all(views(app).map((view) => view.ready()));
-  };
-  /** Runs "Share this note" on the active note, and answers its dialog. */
-  const share = async (answer: "confirm" | "cancel" = "confirm") => {
-    command("share-note").checkCallback?.(false);
-    const modal = document.querySelector<HTMLElement>(".modal");
-    if (!modal) return undefined;
-    const text = modal.textContent ?? "";
-    modal
-      .querySelector<HTMLButtonElement>(
-        answer === "confirm" ? "button.mod-cta" : "button:not(.mod-cta)",
-      )
-      ?.click();
-    await plugin.settled();
-    await Promise.all(views(app).map((view) => view.ready()));
-    return text;
-  };
-  /** Resolves once nothing runs: no timer of the plugin's pending, no
-   * request, no task it was asked, nothing of its documents'
-   * connections. */
-  const rest = async () => {
-    do {
-      await activity.settled();
-      await requests.settled();
-      await plugin.settled();
-    } while (activity.inProgress > 0 || requests.inProgress > 0);
-  };
-  /** Resolves once no request of the plugin's runs. */
-  const answered = () => requests.settled();
-  return {
-    app,
-    server,
-    plugin,
-    opened,
-    command,
-    paste,
-    share,
-    created,
-    rest,
-    answered,
-  };
-}
 
 /** BroadcastChannel's semantics, delivered when the test says
  * (`deliverAll`), in the order posted: a message reaches every other
@@ -254,29 +122,6 @@ class ChannelBus {
   }
 }
 
-const views = (app: FakeApp) =>
-  app.workspace.leaves
-    .map((leaf: WorkspaceLeaf): unknown => leaf.view)
-    .filter(
-      (view): view is DocumentLeafView => view instanceof DocumentLeafView,
-    );
-
-/** The linked notes of the vault, by path, with their header. */
-const notes = (app: FakeApp) =>
-  app.vault.getMarkdownFiles().map((file: TFile) => ({
-    path: file.path,
-    ...readHeader(app.vault.text(file.path) ?? ""),
-  }));
-
-function typeIn(view: DocumentLeafView | undefined, text: string) {
-  const element = view?.containerEl.querySelector<HTMLElement>(".cm-editor");
-  const editor = element && EditorView.findFromDOM(element);
-  if (!editor) throw new Error("no editor");
-  editor.dispatch({
-    changes: { from: editor.state.doc.length, insert: text },
-  });
-}
-
 // What jsdom lacks: the boxes CodeMirror measures once asked to scroll (a
 // heading revealed, phase 16).
 const rangeRects = Range.prototype.getClientRects;
@@ -300,8 +145,6 @@ beforeEach(() => {
   notices.length = 0;
   setFakeLanguage("en");
 });
-/** Unloaded after each test: each wraps `setViewState` (decision 15). */
-const loadedPlugins: CollabLink[] = [];
 afterEach(() => {
   for (const plugin of loadedPlugins.splice(0).reverse()) plugin.unload();
   vi.restoreAllMocks();
@@ -694,70 +537,6 @@ describe("a linked note", () => {
   });
 
   describe("its tab shows another note while its document still opens (offline, a server that doesn't answer)", () => {
-    /** Two linked notes, "one" and "two", their views closed; the
-     * opening of a document held until `go(id)`. */
-    async function twoNotes() {
-      const s = await loaded();
-      await s.paste((await newLinks("doc1")).edit);
-      typeIn(views(s.app)[0], "one");
-      await s.paste((await newLinks("doc2")).edit);
-      typeIn(views(s.app)[1], "two");
-      const path = (id: string) =>
-        notes(s.app).find(({ header }) => header?.document === id)?.path ?? "";
-      await eventually(
-        () =>
-          path("doc1") !== "" &&
-          notes(s.app).every(
-            ({ header, content }) =>
-              content === (header?.document === "doc1" ? "one" : "two"),
-          ),
-      );
-      for (const view of views(s.app)) await view.leaf.detach();
-      const held = new Map<string, () => void>();
-      const live = new Map<string, number>();
-      const open = s.plugin.openDocument;
-      s.plugin.openDocument = async (options) => {
-        if (held.has(options.documentId)) {
-          await new Promise<void>((go) => held.set(options.documentId, go));
-        }
-        const document = await open(options);
-        // Open until closed: a view's connection, its lock.
-        const { documentId } = options;
-        live.set(documentId, (live.get(documentId) ?? 0) + 1);
-        const close = document.close;
-        document.close = () => {
-          live.set(documentId, (live.get(documentId) ?? 0) - 1);
-          return close();
-        };
-        return document;
-      };
-      const hold = (id: string) => held.set(id, () => {});
-      // Waited for by the next view of the document: its claim resolves
-      // once this opening has ended.
-      const go = (id: string) => {
-        held.get(id)?.();
-        held.delete(id);
-      };
-      const show = async (leaf: WorkspaceLeaf, id: string) => {
-        await leaf.setViewState({
-          type: "markdown",
-          state: { file: path(id) },
-        });
-        return leaf.view as unknown as DocumentLeafView;
-      };
-      const exported = () =>
-        notes(s.app)
-          .map(({ header, content }) => [header?.document, content])
-          .sort();
-      // Its history may arrive after it opens (no local record here).
-      const shows = (view: View | null | undefined, text: string) =>
-        view?.containerEl.querySelector(".cm-content")?.textContent === text;
-      const opened = (id: string) => live.get(id) ?? 0;
-      return { ...s, hold, go, show, exported, shows, opened, path };
-    }
-
-    type View = { containerEl: HTMLElement };
-
     test("the first document is free for another tab, and never written in the second note", async () => {
       const s = await twoNotes();
       s.hold("doc2");
@@ -830,98 +609,6 @@ describe("a linked note", () => {
       // Its first opening closed: one connection, one lock.
       expect([s.opened("doc1"), s.opened("doc2")]).toEqual([0, 1]);
     });
-
-    test("whatever the order of the tabs' gestures and of the openings' ends: one opening per document, its own note's, each note its own document's", async () => {
-      const s = await twoNotes();
-      const DOCS = ["doc1", "doc2"] as const;
-      const TEXT = { doc1: "one", doc2: "two" };
-      // Each opening held back until the scenario lets it through.
-      const inner = s.plugin.openDocument;
-      const holding = new Set<string>();
-      const waiting = new Map<string, (() => void)[]>();
-      const problems: string[] = [];
-      s.plugin.openDocument = async (options) => {
-        const id = options.documentId;
-        if (holding.has(id)) {
-          await new Promise<void>((go) =>
-            waiting.set(id, [...(waiting.get(id) ?? []), go]),
-          );
-        }
-        const document = await inner(options);
-        // At every moment, not only at rest.
-        if (s.opened(id) > 1) problems.push(`${id} opened twice`);
-        return document;
-      };
-      const release = (id: string) => {
-        holding.delete(id);
-        for (const go of waiting.get(id)?.splice(0) ?? []) go();
-      };
-      const holders = (
-        s.plugin as unknown as { views: LiveViews<DocumentLeafView> }
-      ).views;
-      const seen = new Set<DocumentLeafView>();
-      const idle = async () => {
-        for (const id of DOCS) release(id);
-        await Promise.all([...seen].map((view) => view.idle()));
-      };
-      await hegel.testAsync(
-        async (tc) => {
-          const leaves: (WorkspaceLeaf | undefined)[] = [undefined, undefined];
-          try {
-            const steps = tc.draw(gs.integers({ minValue: 1, maxValue: 8 }));
-            for (let i = 0; i < steps; i++) {
-              const move = tc.draw(
-                gs.sampledFrom(["show", "hold", "release", "close"] as const),
-              );
-              if (move === "show") {
-                const at = tc.draw(gs.integers({ minValue: 0, maxValue: 1 }));
-                const id = tc.draw(gs.sampledFrom(DOCS));
-                const leaf = leaves[at] ?? s.app.workspace.getLeaf("tab");
-                leaves[at] = leaf;
-                seen.add(await s.show(leaf, id));
-              } else if (move === "hold") {
-                holding.add(tc.draw(gs.sampledFrom(DOCS)));
-              } else if (move === "release") {
-                release(tc.draw(gs.sampledFrom(DOCS)));
-              } else {
-                const at = tc.draw(gs.integers({ minValue: 0, maxValue: 1 }));
-                await leaves[at]?.detach();
-                leaves[at] = undefined;
-              }
-            }
-            await idle();
-            expect(problems).toEqual([]);
-            for (const id of DOCS) {
-              const holder = holders.live(id);
-              if (!holder) {
-                expect(s.opened(id)).toBe(0);
-                continue;
-              }
-              // Held by a tab that shows its note: never one that moved on.
-              expect(
-                leaves.some((leaf) => (leaf?.view as unknown) === holder),
-              ).toBe(true);
-              expect(holder.file?.path).toBe(s.path(id));
-              expect(s.opened(id)).toBe(1);
-              await eventually(() => s.shows(holder, TEXT[id]));
-            }
-            await eventually(
-              () =>
-                JSON.stringify(s.exported()) ===
-                JSON.stringify([
-                  ["doc1", "one"],
-                  ["doc2", "two"],
-                ]),
-            );
-          } finally {
-            for (const leaf of leaves) await leaf?.detach();
-            await idle();
-            problems.length = 0;
-          }
-        },
-        { testCases: 40 },
-      );
-    }, 300_000);
   });
 
   test("deleted, its view closes and nothing writes it again; the document stays", async () => {
@@ -2142,11 +1829,13 @@ describe("Obsidian's outline and links lead the view (phase 16, decisions 9, 13)
     await setup.paste((await newLinks("doc")).edit);
     const view = views(setup.app)[0] as DocumentLeafView;
     typeIn(view, TEXT);
-    // Named after its title once the typing pauses: its path then.
+    // Named after its title once the typing pauses: its path then; and on
+    // the server, for the tests that close it and open it again.
     await eventually(
       () =>
         view.file?.basename === "One" &&
-        (setup.app.vault.text(view.file.path) ?? "").includes("## Three"),
+        (setup.app.vault.text(view.file.path) ?? "").includes("## Three") &&
+        setup.opened.every(({ document }) => allAcked(document)),
     );
     const path = view.file?.path as string;
     return { ...setup, view, path };
@@ -2218,6 +1907,20 @@ describe("Obsidian's outline and links lead the view (phase 16, decisions 9, 13)
     await opened.ready();
     await rest();
     expect(caretAt(opened, "## Three")).toBe(true);
+  });
+
+  test("a heading Obsidian asks for is a jump: two commands go back and forward (ADR-0069)", async () => {
+    const { rest, command, view } = await withHeadings();
+    expect(command("previous-position").checkCallback?.(true)).toBe(true);
+    const editor = editorOf(view);
+    editor.dispatch({ selection: { anchor: 2 } });
+    view.setEphemeralState({ subpath: "#Three" });
+    await rest();
+    expect(caretAt(view, "## Three")).toBe(true);
+    command("previous-position").checkCallback?.(false);
+    expect(editor.state.selection.main.head).toBe(2);
+    command("next-position").checkCallback?.(false);
+    expect(caretAt(view, "## Three")).toBe(true);
   });
 
   test("closed with a heading still asked: nothing, anywhere", async () => {

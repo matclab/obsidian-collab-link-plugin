@@ -2,10 +2,13 @@
 shown, each with its color; the one of the character pointed at, or at the
 caret, brought forward with the date of its insertion — in the preview,
 those of the block pointed at. Narrow, those alone, and a button that unfolds the list under it, pushing the text down.
-Never over the text. Shows what `authorship-view.ts` gives it. -->
+Never over the text. Shows what `authorship-view.ts` gives it; its × turns
+Who wrote off, as its switch does (ADR-0075, OD7). -->
 <script lang="ts">
 import { t } from "../../i18n/index.js";
 import type { LegendPerson } from "./authorship-view.js";
+
+const { onOff }: { onOff: () => void } = $props();
 
 let persons = $state<LegendPerson[]>([]);
 let designated = $state<(LegendPerson & { when?: string })[]>([]);
@@ -23,6 +26,11 @@ export function show(
   narrow = narrowView;
 }
 
+// A press leaves the focus where it is (ADR-0075, OD5): taken from the
+// text, it would fold the formatting line and unfold the header, and the
+// block that sticks would move under the tap, which would miss.
+const keep = (event: MouseEvent) => event.preventDefault();
+
 const unfold = () => {
   unfolded = !unfolded;
 };
@@ -33,13 +41,18 @@ const isDesignated = (person: LegendPerson) =>
   designated.some(({ key }) => key === person.key);
 </script>
 
+{#snippet off()}
+  <button class="icon-button legend-off" aria-label={t().hideWhoWrote} title={t().hideWhoWrote} onmousedown={keep} onclick={onOff}>×</button>
+{/snippet}
+
 <div class="legend" role="group" aria-label={t().whoWroteLegend}>
   {#if narrow}
     <div class="line">
       {#each designated as person (person.key)}
         <span class="person designated"><span class="swatch {person.color}"></span>{said(person)}</span>
       {/each}
-      <button class="quiet unfold" aria-expanded={unfolded} aria-controls={listId} onclick={unfold}>{t().everyone(persons.length)}</button>
+      <button class="quiet unfold" aria-expanded={unfolded} aria-controls={listId} onmousedown={keep} onclick={unfold}>{t().everyone(persons.length)}</button>
+      {@render off()}
     </div>
     {#if unfolded}
       <ul class="persons" id={listId}>
@@ -58,6 +71,7 @@ const isDesignated = (person: LegendPerson) =>
       {#if designated.length > 0}
         <span class="said">{designated.map(said).join(", ")}</span>
       {/if}
+      {@render off()}
     </div>
   {/if}
 </div>
@@ -113,6 +127,17 @@ const isDesignated = (person: LegendPerson) =>
   .unfold {
     margin-left: auto;
     flex: none;
+  }
+  .said + .legend-off {
+    margin-left: 0;
+  }
+  .legend-off {
+    margin-left: auto;
+    flex: none;
+    min-width: 2rem;
+    justify-content: center;
+    font-size: 1.4rem;
+    color: var(--muted);
   }
   ul.persons:not(.line > .persons) {
     padding: 0.25rem 0 0.5rem;

@@ -1,6 +1,7 @@
 import { type LoroDoc, type PeerID, VersionVector } from "loro-crdt";
 import { type PendingOps, stillPending } from "./import-history.js";
 import type { ChannelName } from "./protocol.js";
+import type { Wait } from "./waits.js";
 
 /** A Loro channel's transport state, as stored (ADR-0022 §1). */
 export interface ChannelState {
@@ -17,6 +18,13 @@ export interface ChannelState {
   adopted: {
     change: Uint8Array;
     ownBefore: { peer: string; counter: number }[];
+  }[];
+  /** Own operations held back from a point on until the server acked the
+   * operations on `content` they wait for (O-44), in order. Absent in a
+   * state of before, read as none. */
+  holds?: {
+    ownBefore: { peer: string; counter: number }[];
+    after: Wait[];
   }[];
 }
 
@@ -40,6 +48,12 @@ export interface ChannelRuntime {
   // depend on them), those typed after go after it (they may depend on
   // it) — R-A1.
   adopted: { change: Uint8Array; ownBefore: Map<PeerID, number> }[];
+  // Points from which this client's own operations wait (O-44): what it
+  // wrote from `ownBefore` on (an annotation that carries a change, made on
+  // its own text) leaves only once the server acked, on `content`, the
+  // operations `after` names. In order; the first not released stops the
+  // publication there.
+  holds: { ownBefore: Map<PeerID, number>; after: Wait[] }[];
   // A frame of this channel awaits its ack: at most one at a time, so
   // frames never overlap, and commits made meanwhile leave together.
   publishing: boolean;
@@ -105,6 +119,12 @@ export function restoreChannel(
         ownBefore.map(({ peer, counter }) => [peer as PeerID, counter]),
       ),
     })),
+    holds: (stored?.holds ?? []).map(({ ownBefore, after }) => ({
+      ownBefore: new Map(
+        ownBefore.map(({ peer, counter }) => [peer as PeerID, counter]),
+      ),
+      after,
+    })),
     pending: new Map(),
     deferredCompactions: 0,
     frozenCursor: undefined,
@@ -130,6 +150,15 @@ export function persistChannel(runtime: ChannelRuntime): ChannelState {
         counter,
       })),
     })),
+    ...(runtime.holds.length > 0 && {
+      holds: runtime.holds.map(({ ownBefore, after }) => ({
+        ownBefore: [...ownBefore].map(([peer, counter]) => ({
+          peer,
+          counter,
+        })),
+        after,
+      })),
+    }),
   };
 }
 

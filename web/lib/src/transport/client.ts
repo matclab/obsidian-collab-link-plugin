@@ -53,6 +53,7 @@ import {
 import { ReconnectPolicy } from "./reconnect.js";
 import { RejoinCoalescer } from "./rejoin.js";
 import { type SocketLike, realWebSocketFactory } from "./socket.js";
+import { type Wait, released } from "./waits.js";
 
 const RECONNECT_DELAY_MS = 500;
 /** Compactions deferred in a row because an operation stays pending,
@@ -88,6 +89,7 @@ export type {
   TransportState,
 } from "./connection.js";
 export type { ChannelState } from "./channel-state.js";
+export type { Wait } from "./waits.js";
 export type { ConfirmedRecord } from "./history-reply.js";
 
 const NO_ACTIVITY: Activity = { begin() {}, end() {} };
@@ -220,7 +222,7 @@ export async function connectDocument(
     // R-A1: its own operations up to an adoption, the adopted change,
     // then what follows (own-operations.ts).
     const head = runtime.adopted[0];
-    const spans = ownSpans(runtime, head);
+    const spans = ownSpans(runtime, head, heldFrom(runtime));
     if (spans.length === 0) {
       if (!head) return; // nothing of ours to send
       runtime.publishing = true;
@@ -242,6 +244,7 @@ export async function connectDocument(
     runtime.publishing = false;
     if (!acked) return; // the next history reply publishes again
     runtime.opsSinceLastCompaction += markAcked(runtime, sent);
+    if (runtime.channel === "content") releaseWaiting();
     onAcked?.();
     if (
       mayCompact(role) &&
@@ -250,6 +253,32 @@ export async function connectDocument(
       void triggerCompaction(runtime);
     }
     schedulePublish(runtime); // committed while this frame was in flight
+  }
+
+  // O-44: what waits for this client's own text on `content` to be
+  // acked. Released against `content`'s acks, in order.
+  function waitsReleased(after: readonly Wait[]): boolean {
+    const content = runtimeByChannel.get("content");
+    return !content || released(after, content.ownPeers, content.ackedOwn);
+  }
+
+  // Where `runtime`'s first hold not released stops its publication, if
+  // any; the released ones at the front go.
+  function heldFrom(
+    runtime: ChannelRuntime,
+  ): ReadonlyMap<PeerID, number> | undefined {
+    while (runtime.holds[0] && waitsReleased(runtime.holds[0].after)) {
+      runtime.holds.shift();
+    }
+    return runtime.holds[0]?.ownBefore;
+  }
+
+  // `content` acked more of this client's text: what waited for it may go.
+  function releaseWaiting(): void {
+    for (const runtime of runtimes) {
+      if (runtime.holds.length > 0) schedulePublish(runtime);
+    }
+    void flushDecisionsOutbox();
   }
 
   async function trySend(
@@ -318,6 +347,13 @@ export async function connectDocument(
       }
     }
     runtime.deferredCompactions = 0;
+    // O-44: the snapshot holds every operation of this doc, the held ones
+    // too — journaled before the text they wait for. Not while one is held:
+    // the next threshold crossing, once released, compacts.
+    if (heldFrom(runtime)) {
+      runtime.opsSinceLastCompaction = 0;
+      return;
+    }
 
     // Full, not shallow (ADR-0017): an operation built on an older state
     // (a frame in flight, a peer offline) must stay importable after it.
@@ -356,7 +392,9 @@ export async function connectDocument(
   // coalescer of the new connection.
   let generation = 0;
   let onFirstDecisionsReply: (() => void) | undefined;
-  const decisionsOutbox: Uint8Array[] = [...(resume?.decisions.outbox ?? [])];
+  const decisionsOutbox: { record: Uint8Array; after: readonly Wait[] }[] = (
+    resume?.decisions.outbox ?? []
+  ).map((record, i) => ({ record, after: resume?.decisions.waits?.[i] ?? [] }));
   let flushingOutbox = false;
   const coalescer = new RejoinCoalescer(() => {
     if (!socket) return;
@@ -382,8 +420,11 @@ export async function connectDocument(
     flushingOutbox = true;
     try {
       while (decisionsOutbox.length > 0) {
-        const record = decisionsOutbox[0];
-        if (!record || !(await trySend("decisions", record))) return;
+        const first = decisionsOutbox[0];
+        // O-44: it, and those after it (in order, O-28), wait for this
+        // client's own text to be acked; an ack on `content` flushes again.
+        if (!first || !waitsReleased(first.after)) return;
+        if (!(await trySend("decisions", first.record))) return;
         decisionsOutbox.shift();
         onAcked?.();
       }
@@ -793,12 +834,24 @@ export async function connectDocument(
         current.send(encodeExpireMessage(documentId, inSeconds));
       });
     },
-    publishDecision(record: Uint8Array) {
+    publishDecision(record: Uint8Array, after: readonly Wait[] = []) {
       if (!mayPublish(role, "decisions")) {
         throw new Error(`a ${role} link cannot decide`);
       }
-      decisionsOutbox.push(record);
+      decisionsOutbox.push({ record, after: [...after] });
       void flushDecisionsOutbox();
+    },
+    holdOwn(channel, after) {
+      const runtime = runtimeByChannel.get(channel);
+      if (!runtime || !mayPublish(role, channel) || waitsReleased(after)) {
+        return;
+      }
+      const version = runtime.doc.oplogVersion();
+      const ownBefore = new Map<PeerID, number>();
+      for (const peer of runtime.ownPeers) {
+        ownBefore.set(peer, version.get(peer) ?? 0);
+      }
+      runtime.holds.push({ ownBefore, after: [...after] });
     },
     acknowledged(channel, peer) {
       const acked = runtimeByChannel.get(channel)?.ackedOwn.get(peer as PeerID);
@@ -809,7 +862,10 @@ export async function connectDocument(
         channels: runtimes.map(persistChannel),
         decisions: {
           cursor: decisionsConfirmedSeq,
-          outbox: [...decisionsOutbox],
+          outbox: decisionsOutbox.map(({ record }) => record),
+          ...(decisionsOutbox.some(({ after }) => after.length > 0) && {
+            waits: decisionsOutbox.map(({ after }) => [...after]),
+          }),
         },
       };
     },

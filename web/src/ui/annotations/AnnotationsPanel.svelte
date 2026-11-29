@@ -5,11 +5,15 @@ above them. Shows what
 docs itself. Creating goes through the selection toolbar. -->
 <script lang="ts">
 import { flushSync, getContext } from "svelte";
+import type { Reply } from "../../../lib/src/index.js";
 import { t } from "../../i18n/index.js";
 import Icon from "../Icon.svelte";
 import AnnotationCard from "./AnnotationCard.svelte";
+import RetractDialog from "./RetractDialog.svelte";
 import type { AnnotationTexts } from "./annotation-texts.js";
-import type { CardModel, ThenText } from "./card-model.js";
+import type { ReattachState } from "./annotations-panel.js";
+import { tierName } from "./awaiting-nav.js";
+import type { CardModel, CardReply, ThenText } from "./card-model.js";
 
 import type { Layout } from "./panel-layout.js";
 import { SIGNER_KEYS, type SignerKeys } from "./signer-keys.svelte.js";
@@ -20,6 +24,8 @@ interface Props {
   onSelect: (id: string) => void;
   onAction: (id: string, action: "accept" | "reject" | "resolve") => void;
   onReply: (id: string, text: string) => string | undefined;
+  /** Retracts, once confirmed (ADR-0067). */
+  onRetract: (id: string, reply?: Reply) => void;
   /** « Nothing to add », or put back (ADR-0050 §4). */
   onSetAside: (id: string, aside: boolean) => void;
   onResize: () => void;
@@ -32,6 +38,16 @@ interface Props {
   /** The cards say what awaits my reply (ADR-0050): the review may walk
    * it. Without (tests, a panel alone), a reviewer walks every open one. */
   marked?: boolean;
+  /** « Reattach… » (ADR-0068 DP9): looks for where a card's text went,
+   * shows the next place, reattaches there or on the selection (an error
+   * to show, if none), or gives up. */
+  onReattach?: {
+    find: (id: string) => ReattachState;
+    next: (id: string) => ReattachState | undefined;
+    here: (id: string) => void;
+    selection: (id: string) => string | undefined;
+    cancel: (id: string) => void;
+  };
 }
 const {
   role,
@@ -39,11 +55,13 @@ const {
   onSelect,
   onAction,
   onReply,
+  onRetract,
   onSetAside,
   onResize,
   onSeeText,
   onHideText,
   marked = false,
+  onReattach,
 }: Props = $props();
 
 let cards = $state.raw<CardModel[]>([]);
@@ -71,6 +89,65 @@ function choose(next: "open" | "closed" | "all"): void {
 let walkKind = $state<"decide" | "awaiting">("decide");
 // biome-ignore lint/style/useConst: assigned by bind:this in the template.
 let list = $state<HTMLElement>();
+
+/** What is being retracted, until confirmed or cancelled (ADR-0067 §4):
+ * its card as it stands now, given again at each rendering; the reply as
+ * read at the click. Gone meanwhile: the dialog closes. */
+let retracting = $state.raw<{ id: string; reply?: Reply }>();
+const retractCard = $derived(
+  retracting && cards.find((card) => card.id === retracting?.id),
+);
+const retractStill = $derived(
+  retractCard !== undefined &&
+    (!retracting?.reply ||
+      retractCard.replies.some(
+        (entry) =>
+          entry.source === retracting?.reply ||
+          (entry.source.id === retracting?.reply?.id &&
+            entry.source.author === retracting?.reply?.author &&
+            entry.source.createdAt === retracting?.reply?.createdAt &&
+            entry.source.body === retracting?.reply?.body),
+      )),
+);
+function askRetract(card: CardModel, reply?: CardReply): void {
+  retracting = { id: card.id, ...(reply && { reply: reply.source }) };
+  flushSync();
+}
+function confirmRetract(): void {
+  const asked = retracting;
+  retracting = undefined;
+  if (asked) onRetract(asked.id, asked.reply);
+  flushSync();
+}
+function cancelRetract(): void {
+  retracting = undefined;
+  flushSync();
+}
+
+/** The card being reattached, the place shown, and what went wrong
+ * (ADR-0068 DP9); folded when its card is no longer offered it. */
+let reattach = $state.raw<ReattachState & { error?: string }>();
+function reattachDo(
+  card: CardModel,
+  how: "find" | "next" | "here" | "selection" | "cancel",
+): void {
+  if (!onReattach) return;
+  const id = card.id;
+  if (how === "find") reattach = onReattach.find(id);
+  else if (how === "next") reattach = onReattach.next(id) ?? reattach;
+  else if (how === "selection") {
+    const failed = onReattach.selection(id);
+    reattach = failed && reattach ? { ...reattach, error: failed } : undefined;
+  } else {
+    if (how === "here") onReattach.here(id);
+    else onReattach.cancel(id);
+    reattach = undefined;
+  }
+  flushSync();
+  onResize();
+}
+const reattachOf = (card: CardModel) =>
+  reattach?.id === card.id && card.canReattach ? reattach : undefined;
 
 /** The card whose annotated text is shown, as it was drawn: a redraw (a
  * new model) folds it (ADR-0052 §4). Placed in the margin, by its text,
@@ -117,6 +194,11 @@ export function setLayout(next: Layout): void {
 /** In the sheet layout: shows it, on the active card. */
 export function openSheet(): void {
   sheetOpen = true;
+}
+/** Hides the sheet, to show the text (a link to a section followed,
+ * ADR-0070 §3); not the review's walk, which is the mode. */
+export function closeSheet(): void {
+  if (!review) sheetOpen = false;
 }
 /** The review: one card at a time, deciding goes on. */
 export function setReview(on: boolean): void {
@@ -220,7 +302,10 @@ const walk = $derived(
   walking === "decide"
     ? open.filter((card) => card.actions.length > 0)
     : walking === "awaiting"
-      ? open.filter((card) => card.awaiting === "awaiting")
+      ? // By tier, then as the panel orders (ADR-0074 PT15).
+        open
+          .filter((card) => card.awaiting === "awaiting")
+          .sort((x, y) => (x.tier ?? 1) - (y.tier ?? 1))
       : open,
 );
 // The sheet shows the active card, else the first of its walk.
@@ -228,6 +313,19 @@ const shownInSheet = $derived(
   walk.find((card) => card.id === active) ?? walk[0],
 );
 const position = $derived(shownInSheet ? walk.indexOf(shownInSheet) + 1 : 0);
+// In the walk of what awaits me by tier, where it stands in its section.
+const section = $derived.by(() => {
+  const tier = shownInSheet?.tier;
+  if (walking !== "awaiting" || !shownInSheet || tier === undefined) {
+    return undefined;
+  }
+  const same = walk.filter((card) => card.tier === tier);
+  return t().tierStep(
+    tierName(tier),
+    same.indexOf(shownInSheet) + 1,
+    same.length,
+  );
+});
 </script>
 
 <div
@@ -247,7 +345,7 @@ const position = $derived(shownInSheet ? walk.indexOf(shownInSheet) + 1 : 0);
       {/if}
       {#if walk.length > 0 && !sheetAll}
         <button class="icon-button" aria-label={t().previous} onclick={() => step(-1)}><Icon name="left" /></button>
-        <span class="sheet-count">{t().countOf(position, walk.length)}</span>
+        <span class="sheet-count">{section ?? t().countOf(position, walk.length)}</span>
         <button class="icon-button" aria-label={t().next} onclick={() => step(1)}><Icon name="right" /></button>
       {/if}
       <span class="spacer"></span>
@@ -279,20 +377,25 @@ const position = $derived(shownInSheet ? walk.indexOf(shownInSheet) + 1 : 0);
     {#if showsOpen || (layout === "sheet" && !sheetAll)}
       {#each open as card (card.id)}
         {#if layout !== "sheet" || sheetAll || card === shownInSheet}
-          <AnnotationCard {card} {texts} active={card.id === active} standing={standing(card.id)} {onSelect} onAction={decide} onReply={reply} onSetAside={setAside} {onResize} then={then(card)} onSeeText={onSeeText && seeText} />
+          <AnnotationCard {card} {texts} active={card.id === active} standing={standing(card.id)} {onSelect} onAction={decide} onReply={reply} onRetract={askRetract} onSetAside={setAside} {onResize} then={then(card)} onSeeText={onSeeText && seeText} reattach={reattachOf(card)} onReattach={onReattach && reattachDo} />
         {/if}
       {/each}
     {/if}
     {#if placed}
-      <AnnotationCard card={placed} {texts} active={placed.id === active} standing={standing(placed.id)} {onSelect} {onAction} {onReply} onSetAside={setAside} {onResize} then={then(placed)} onSeeText={onSeeText && seeText} />
+      <AnnotationCard card={placed} {texts} active={placed.id === active} standing={standing(placed.id)} {onSelect} {onAction} {onReply} onRetract={askRetract} onSetAside={setAside} {onResize} then={then(placed)} onSeeText={onSeeText && seeText} reattach={reattachOf(placed)} onReattach={onReattach && reattachDo} />
     {/if}
   </div>
   {#if showsClosed && listed.length > 0}
     <div class="annotations-list closed-list">
       {#each listed as card (card.id)}
-        <AnnotationCard {card} {texts} active={card.id === active} standing={standing(card.id)} {onSelect} {onAction} {onReply} onSetAside={setAside} {onResize} then={then(card)} onSeeText={onSeeText && seeText} />
+        <AnnotationCard {card} {texts} active={card.id === active} standing={standing(card.id)} {onSelect} {onAction} {onReply} onRetract={askRetract} onSetAside={setAside} {onResize} then={then(card)} onSeeText={onSeeText && seeText} reattach={reattachOf(card)} onReattach={onReattach && reattachDo} />
       {/each}
     </div>
+  {/if}
+  {#if retracting && retractCard && retractStill}
+    {#key retracting}
+      <RetractDialog card={retractCard} reply={retracting.reply} onConfirm={confirmRetract} onCancel={cancelRetract} />
+    {/key}
   {/if}
 </div>
 
@@ -325,7 +428,7 @@ const position = $derived(shownInSheet ? walk.indexOf(shownInSheet) + 1 : 0);
     left: 0;
     right: 0;
   }
-  .layout-margin > .open-list > :global(.annotation-item:not(.active) :is(.card-when, .card-body, .card-note, .annotation-actions, .card-thread, .card-reply-box)) {
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) :is(.card-when, .card-body, .card-note, .annotation-actions, .card-thread, .card-reply-box, .card-retract-row, .card-reattach-row)) {
     display: none;
   }
   .layout-margin > .open-list > :global(.annotation-item:not(.active) .reply-count) {

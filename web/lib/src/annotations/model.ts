@@ -74,6 +74,10 @@ export interface Annotation {
   change?: Uint8Array;
   body?: string;
   note?: string;
+  /** The text of its range at its creation (ADR-0071 CT1, D-49), as its
+   * author wrote it: none for an addition, a range over the bound, an
+   * older client's entry, or one whose value isn't a text (CT3). */
+  quote?: string;
   /** The thread, in the list's order (D-39): empty if there is none, or
    * if what the entry holds isn't a list. */
   replies: readonly Reply[];
@@ -126,6 +130,32 @@ const optionalString = (value: unknown) =>
 
 const NO_REPLIES: readonly Reply[] = Object.freeze([]);
 
+/** D-39: an element of `replies` as read, or `undefined` if malformed. */
+function readReply(element: unknown): Reply | undefined {
+  if (!(element instanceof LoroMap)) return undefined;
+  const author = element.get("author");
+  const createdAt = element.get("createdAt");
+  const body = element.get("body");
+  if (
+    typeof author !== "string" ||
+    typeof createdAt !== "number" ||
+    !Number.isFinite(createdAt) ||
+    typeof body !== "string" ||
+    body === ""
+  ) {
+    return undefined;
+  }
+  const id = element.get("id");
+  const sig = element.get("sig");
+  return {
+    author,
+    createdAt,
+    body,
+    ...(typeof id === "string" && { id }),
+    ...(sig instanceof Uint8Array && { sig }),
+  };
+}
+
 /** D-39: the well-formed elements of `replies`, in order; a `replies`
  * that isn't a list reads as none. */
 function readReplies(replies: unknown): readonly Reply[] {
@@ -134,27 +164,8 @@ function readReplies(replies: unknown): readonly Reply[] {
   }
   const result: Reply[] = [];
   for (const element of replies.toArray()) {
-    if (!(element instanceof LoroMap)) continue;
-    const author = element.get("author");
-    const createdAt = element.get("createdAt");
-    const body = element.get("body");
-    if (
-      typeof author === "string" &&
-      typeof createdAt === "number" &&
-      Number.isFinite(createdAt) &&
-      typeof body === "string" &&
-      body !== ""
-    ) {
-      const id = element.get("id");
-      const sig = element.get("sig");
-      result.push({
-        author,
-        createdAt,
-        body,
-        ...(typeof id === "string" && { id }),
-        ...(sig instanceof Uint8Array && { sig }),
-      });
-    }
+    const reply = readReply(element);
+    if (reply) result.push(reply);
   }
   return result;
 }
@@ -175,6 +186,8 @@ function readEntry(
   const change = entry.get("change");
   const body = entry.get("body");
   const note = entry.get("note");
+  // CT3: a quote that isn't a text drops the field, not the entry.
+  const quote: unknown = entry.get("quote");
   if (
     !TYPES.includes(type) ||
     !STATUSES.includes(status) ||
@@ -202,6 +215,7 @@ function readEntry(
     ...(change instanceof Uint8Array && { change }),
     ...(typeof body === "string" && { body }),
     ...(typeof note === "string" && { note }),
+    ...(typeof quote === "string" && { quote }),
     replies: readReplies(entry.get("replies")),
     anchor: {
       startCursor,
@@ -235,7 +249,28 @@ export interface AnnotationDraft {
     change?: Uint8Array;
     body?: string;
     note?: string;
+    quote?: string;
   };
+}
+
+/** The most code points a quote holds (ADR-0071 CT1): about three or four
+ * pages. */
+export const MAX_QUOTE_CODE_POINTS = 10_000;
+
+/** The quote of `[start, end)` (CT1): its text, if not empty and within
+ * the bound. Counted without spreading a long text: a code point is at
+ * most two UTF-16 units. */
+function quoteOf(text: string): string | undefined {
+  if (text === "") return undefined;
+  if (text.length <= MAX_QUOTE_CODE_POINTS) return text;
+  if (text.length > 2 * MAX_QUOTE_CODE_POINTS) return undefined;
+  // Each pair of surrogates counts once.
+  let points = 0;
+  for (let at = 0; at < text.length; at++) {
+    if ((text.codePointAt(at) ?? 0) > 0xffff) at++;
+    if (++points > MAX_QUOTE_CODE_POINTS) return undefined;
+  }
+  return text;
 }
 
 /** Drafts an annotation: anchors `[start, end)` on `contentDoc`'s `content`
@@ -257,6 +292,13 @@ export function draftAnnotation(
   if (input.body !== undefined && isTooLarge(input.body)) {
     throw new TextTooLarge();
   }
+  // CT1: what the range holds now, for what designates a text — none
+  // past its end, where a cursor may still be drawn (an empty text).
+  const content = contentDoc.getText("content");
+  const quote =
+    input.type === "addition" || input.end > content.length
+      ? undefined
+      : quoteOf(content.slice(input.start, input.end));
   return {
     id,
     anchor,
@@ -268,6 +310,7 @@ export function draftAnnotation(
       ...(input.body !== undefined && { body: input.body }),
       ...(input.note !== undefined &&
         input.note !== "" && { note: input.note }),
+      ...(quote !== undefined && { quote }),
     },
   };
 }
@@ -294,6 +337,7 @@ export function writeAnnotation(
   if (fields.change !== undefined) entry.set("change", fields.change);
   if (fields.body !== undefined) entry.set("body", fields.body);
   if (fields.note !== undefined) entry.set("note", fields.note);
+  if (fields.quote !== undefined) entry.set("quote", fields.quote);
   // O-39: the list with the annotation, so that two first replies don't
   // each create one (ADR-0035 §2).
   entry.setContainer("replies", new LoroList());
@@ -385,14 +429,20 @@ export function readAnnotationEntry(
   id: string,
 ):
   | {
-      fields: AnnotationDraft["fields"];
+      /** `quote` as read, of any type (CT3): a message built from one
+       * that isn't a text fails (ID-14). */
+      fields: Omit<AnnotationDraft["fields"], "quote"> & { quote?: unknown };
       sig?: Uint8Array;
       replies: readonly Reply[];
     }
   | undefined {
-  const read = readEntry(id, annotationsMap(annotationsDoc).get(id));
-  if (!read) return undefined;
+  const entry: unknown = annotationsMap(annotationsDoc).get(id);
+  const read = readEntry(id, entry);
+  if (!read || !(entry instanceof LoroMap)) return undefined;
   const { type, author, createdAt, change, body, note, sig, replies } = read;
+  // As read, of any type: its signature's message is built from it
+  // (ID-13, ID-14).
+  const quote: unknown = entry.get("quote");
   return {
     fields: {
       type,
@@ -401,6 +451,7 @@ export function readAnnotationEntry(
       ...(change !== undefined && { change }),
       ...(body !== undefined && { body }),
       ...(note !== undefined && { note }),
+      ...(quote !== undefined && { quote }),
     },
     ...(sig !== undefined && { sig }),
     replies,
@@ -417,6 +468,86 @@ export function replyToAnnotation(
   input: ReplyInput,
 ): void {
   writeReply(annotationsDoc, draftReply(annotationsDoc, annotationId, input));
+}
+
+/** Retracts an annotation (ADR-0067, D-45): its entry, its replies with
+ * it, deleted in one commit — gone from every client's view, kept in the
+ * history. Whoever wrote it: whose it is, the caller decides (RT1). An
+ * entry already gone: nothing written. */
+export function retractAnnotation(
+  annotationsDoc: LoroDoc,
+  annotationId: string,
+): void {
+  const annotations = annotationsMap(annotationsDoc);
+  if (annotations.get(annotationId) === undefined) return;
+  annotations.delete(annotationId);
+  annotationsDoc.commit();
+}
+
+/** Retracts a reply (ADR-0067, D-46): the first element of the thread
+ * that reads as `reply` — same id or none, author, date and text —
+ * deleted in one commit. Found by what was read, never by its place,
+ * which moves while a confirmation is open. One gone already: nothing
+ * written. */
+export function retractReply(
+  annotationsDoc: LoroDoc,
+  annotationId: string,
+  reply: Reply,
+): void {
+  const entry = annotationsMap(annotationsDoc).get(annotationId);
+  if (!(entry instanceof LoroMap)) return;
+  const list: unknown = entry.get("replies");
+  if (!(list instanceof LoroList)) return;
+  const at = list.toArray().findIndex((element) => {
+    const read = readReply(element);
+    return (
+      read !== undefined &&
+      read.id === reply.id &&
+      read.author === reply.author &&
+      read.createdAt === reply.createdAt &&
+      read.body === reply.body
+    );
+  });
+  if (at === -1) return;
+  list.delete(at, 1);
+  annotationsDoc.commit();
+}
+
+/** Re-anchors annotations (ADR-0068 DP5, DP9): for each target, its
+ * `startCursor`, `endCursor` and `endOnLastChar`, in that order, on the
+ * characters of `range` in `contentDoc` now (D-11) — all of them in one
+ * commit, nothing else of an entry changing: its signature, which covers
+ * no anchor (§6.5), holds. The same fields in the same order, each one
+ * deleted then set: Loro writes nothing for a value set again unchanged,
+ * and a field one peer skipped would take the other's value, mixing one
+ * re-anchoring's start or end with the other's (seen in phase 44b) —
+ * written, each field's last write is the same peer's for all three.
+ * Whoever's it is, whatever its type or status: the caller decides. An
+ * entry gone, or a text that gives no cursor: skipped; nothing to write,
+ * no commit. */
+export function reanchorAnnotations(
+  contentDoc: LoroDoc,
+  annotationsDoc: LoroDoc,
+  targets: readonly { id: string; range: { start: number; end: number } }[],
+): void {
+  const text = contentDoc.getText("content");
+  let written = false;
+  for (const { id, range } of targets) {
+    const entry = annotationsMap(annotationsDoc).get(id);
+    if (!(entry instanceof LoroMap)) continue;
+    const anchor = anchorRange(text, range.start, range.end);
+    if (!anchor) continue;
+    for (const [key, value] of [
+      ["startCursor", anchor.startCursor.encode()],
+      ["endCursor", anchor.endCursor.encode()],
+      ["endOnLastChar", anchor.endOnLastChar === true],
+    ] as const) {
+      entry.delete(key);
+      entry.set(key, value);
+    }
+    written = true;
+  }
+  if (written) annotationsDoc.commit();
 }
 
 /** Lists every annotation, with its anchored range resolved against

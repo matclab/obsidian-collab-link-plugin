@@ -305,6 +305,25 @@ export class DocumentLeafView extends FileView {
     return step !== undefined;
   }
 
+  /** Walks what awaits my reply by priority, or in the text's order
+   * (ADR-0074 PT16); false when the view can't (not open, a reader's). */
+  toggleAwaitingTiers(checking: boolean): boolean {
+    const toggle = this.current?.mounted.toggleAwaitingTiers;
+    if (toggle && !checking) toggle();
+    return toggle !== undefined;
+  }
+
+  /** Back to the previous position, or forward again (ADR-0069); false
+   * when the view isn't open. */
+  stepPosition(by: -1 | 1, checking: boolean): boolean {
+    const mounted = this.current?.mounted;
+    if (mounted && !checking) {
+      if (by < 0) mounted.back();
+      else mounted.forward();
+    }
+    return mounted !== undefined;
+  }
+
   /** The setting of the images changed (ADR-0058 §2): exported again. */
   imagesChanged(): void {
     this.current?.exporter?.changed();

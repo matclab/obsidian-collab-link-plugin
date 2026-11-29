@@ -33,7 +33,9 @@ export function anchorRange(
   if (end <= start) {
     return startCursor && { startCursor, endCursor: startCursor };
   }
-  const endCursor = text.getCursor(end - 1, 0);
+  // On the last character's first UTF-16 unit: Loro gives no cursor on
+  // the second of a pair (an emoji, D-11).
+  const endCursor = text.getCursor(end - lastLength(text, end - 1), 0);
   if (!startCursor || !endCursor) return undefined;
   return { startCursor, endCursor, endOnLastChar: true };
 }
@@ -61,6 +63,14 @@ export function resolveRange(
   // A live last character ends the range right after it; a deleted one
   // (Loro then offers an `update`) resolves to where it was, i.e. right
   // after what remains of the range.
-  const end = endPos.offset + (endPos.update ? 0 : 1);
+  const end =
+    endPos.offset +
+    (endPos.update ? 0 : lastLength(doc.getText("content"), endPos.offset));
   return { start: startPos.offset, end: Math.max(startPos.offset, end) };
+}
+
+/** The UTF-16 length of the character at `at`, either of its units: 2
+ * outside the Basic Multilingual Plane, else 1 (D-11, D-13). */
+function lastLength(text: LoroText, at: number): number {
+  return at >= 0 && at < text.length ? text.charAt(at).length : 1;
 }

@@ -2,6 +2,7 @@ import { StateEffect, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { LoroDoc } from "loro-crdt";
 import {
+  CloseCode,
   type ConfirmedRecord,
   type DocumentConnection,
   type DocumentSigning,
@@ -9,6 +10,7 @@ import {
   type Registration,
   type Role,
   type SocketFactory,
+  type Wait,
   connectDocument,
   mayPublish,
   presenceSealer,
@@ -17,12 +19,16 @@ import {
 } from "../../lib/src/index.js";
 import type { EditorFactory } from "../editor/editor.js";
 import { attachRemoteCursors } from "../editor/remote-cursors.js";
+import type { AsideFollower, AsideStore } from "../keyring/aside-store.js";
+import type { Jumps } from "../navigation/jumps.js";
 import { type DocumentLock, openLocalState } from "../storage/index.js";
 import type { Written } from "../ui/annotations/annotations-panel.js";
 import type { MarginPlace } from "../ui/annotations/margin.js";
 import type { PreviewLoaders } from "../ui/reading/preview.js";
 import type { AttachedImages } from "../view-model/attached-images.js";
 import type { MeSource } from "../view-model/awaiting-index.js";
+import { mayStillApply } from "../view-model/awaiting.js";
+import { MyNames } from "../view-model/my-names.js";
 import type { OwnSignature } from "../view-model/own-signature.svelte.js";
 import { SetAside } from "../view-model/set-aside.js";
 import { persistLocally, resumeFrom } from "./local-persistence.js";
@@ -102,6 +108,7 @@ export async function openDocument(options: {
   /** See `wireClient`. */
   mac?: boolean;
   onHelp?: () => void;
+  jumps?: Pick<Jumps, "leaving">;
   trace?: boolean;
   socketFactory?: SocketFactory;
   /** For the tests: what the connection and the local saves have in
@@ -121,6 +128,9 @@ export async function openDocument(options: {
   onWritten?: (written: Written) => void;
   /** Who « I » am, for what awaits my reply (ADR-0050 §2). */
   me?: MeSource;
+  /** The tab's set-aside store (ADR-0073): what I set aside, shared with
+   * my other devices; omitted, kept here only. */
+  asideStore?: AsideStore;
   /** See `wireClient`. */
   attachedImages?: AttachedImages;
   /** Keep the document on the device (ADR-0022); omitted: nothing kept. */
@@ -172,7 +182,28 @@ export async function openDocument(options: {
     docs[stored.channel].import(stored.snapshot);
   }
   const confirmed: ConfirmedRecord[] = [...(record?.decisions.confirmed ?? [])];
-  const setAside = new SetAside(record?.setAside);
+  // What I set aside, merged with what the tab's store knows (ADR-0073
+  // MC9): mine go to it at each click, and at opening.
+  const { asideStore, documentId } = options;
+  const setAside = new SetAside(record?.setAside, {
+    ...(asideStore && {
+      onLocal: (values) => asideStore.put(documentId, values),
+    }),
+  });
+  const asideFollower: AsideFollower = {
+    onChange: () => {
+      if (asideStore) setAside.merge(asideStore.values(documentId));
+    },
+  };
+  const stopAside = asideStore?.follow(documentId, asideFollower);
+  if (asideStore) {
+    setAside.merge(asideStore.values(documentId));
+    if (setAside.values().size > 0) {
+      asideStore.put(documentId, setAside.values());
+    }
+    void asideStore.refresh();
+  }
+  const myNames = new MyNames(record?.myNames);
   // Before the connection exists: its callbacks feed it (ADR-0025).
   const presence = new Presence({
     doc: contentDoc,
@@ -197,6 +228,7 @@ export async function openDocument(options: {
     persistence?.close();
     presence.destroy();
     closeDecisions();
+    stopAside?.();
     options.onFatal?.(error);
   };
   let released = false;
@@ -209,12 +241,14 @@ export async function openDocument(options: {
       connection?.close();
       persistence?.close();
       presence.destroy();
+      stopAside?.();
     }
     if (released) return;
     released = true;
     owner?.release();
   };
-  const unsent: Uint8Array[] = []; // before the connection exists
+  // Before the connection exists, with what each waits for (O-44).
+  const unsent: { record: Uint8Array; after: readonly Wait[] }[] = [];
   const importing = new Set<(channel: "content" | "annotations") => void>();
   const client = wireClient({
     contentDoc,
@@ -227,13 +261,15 @@ export async function openDocument(options: {
     preferences: options.preferences,
     ...(options.mac !== undefined && { mac: options.mac }),
     ...(options.onHelp && { onHelp: options.onHelp }),
+    ...(options.jumps && { jumps: options.jumps }),
     author: options.author,
     documentId: options.documentId,
-    publishDecision: (record) => {
-      if (connection) connection.publishDecision(record);
-      else unsent.push(record);
+    publishDecision: (record, after = []) => {
+      if (connection) connection.publishDecision(record, after);
+      else unsent.push({ record, after });
       persistence?.changed();
     },
+    holdOwn: (after) => connection?.holdOwn("annotations", after),
     role: options.credentials.role,
     // The connection exists before any history is imported (onConnection
     // below): an adopted change always reaches it in order (R-A1).
@@ -249,6 +285,7 @@ export async function openDocument(options: {
     ...(options.ownSignature && { ownSignature: options.ownSignature }),
     ...(options.onWritten && { onWritten: options.onWritten }),
     setAside,
+    myNames,
     ...(options.me && { me: options.me }),
     ...(options.attachedImages && { attachedImages: options.attachedImages }),
   });
@@ -301,7 +338,9 @@ export async function openDocument(options: {
     credentials: options.credentials,
     onConnection: (created) => {
       connection = created;
-      for (const record of unsent.splice(0)) created.publishDecision(record);
+      for (const { record, after } of unsent.splice(0)) {
+        created.publishDecision(record, after);
+      }
       if (owner) {
         persistence = persistLocally({
           owner,
@@ -309,6 +348,7 @@ export async function openDocument(options: {
           connection: created,
           confirmed,
           setAside,
+          myNames,
           ...(local?.saveDelayMs !== undefined && {
             delayMs: local.saveDelayMs,
           }),
@@ -324,7 +364,11 @@ export async function openDocument(options: {
       persistence?.changed();
       for (const told of acked) told();
     },
-    ...(options.onRefused && { onRefused: options.onRefused }),
+    onRefused: (code) => {
+      // KR-52: a document deleted leaves the list.
+      if (code === CloseCode.Deleted) asideStore?.forget(documentId);
+      options.onRefused?.(code);
+    },
     ...(options.pendingEditSecret && {
       pendingEditSecret: options.pendingEditSecret,
     }),
@@ -356,6 +400,9 @@ export async function openDocument(options: {
   });
   // The history is in: what arrives from now on is received live (ID-18).
   client.signatures.opened();
+  // The document read: what can't apply any more leaves the list (MC6).
+  asideFollower.applies = (id, value) =>
+    mayStillApply(client.index.current().byId.get(id), value);
   return {
     client,
     connection,

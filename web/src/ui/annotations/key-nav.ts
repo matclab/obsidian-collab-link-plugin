@@ -16,6 +16,8 @@ export function attachKeyNav(
     keys: SignerKeys;
     index: AnnotationIndex;
     active: ActiveAnnotation;
+    /** Told before each step: a jump (ADR-0069, JH1). */
+    leaving?: () => void;
   },
 ): { destroy(): void } {
   const { keys, index, active } = options;
@@ -33,7 +35,9 @@ export function attachKeyNav(
       active.id === undefined ? undefined : place(active.id),
       by,
     );
-    if (next) active.set(next, "card");
+    if (!next) return;
+    options.leaving?.();
+    active.set(next, "card");
   };
   const nav = mount(KeyNav, { target: host, props: { keys, onStep: step } });
   return {

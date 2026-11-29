@@ -33,6 +33,10 @@
   /* Obsidian's own, translucent too. */
   --selection: var(--text-selection);
   --on-color: var(--text-on-accent);
+  /* A name's text on its person's color (ADR-0072): white and black in
+     both of Obsidian's themes. */
+  --on-deep-color: var(--text-on-accent);
+  --on-bright-color: var(--text-on-accent-inverted);
   --ins: color-mix(in srgb, var(--color-green) 55%, var(--text-normal));
   --ins-bg: color-mix(
     in srgb,

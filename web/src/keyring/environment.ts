@@ -2,11 +2,13 @@
  * device's copy, the network, the timers. Absent where the browser keeps
  * nothing (no IndexedDB, no locks): then no « Mes documents ». */
 import {
+  type KeyringCredentials,
   deleteKeyring,
   httpAccountKeyringTransport,
   httpKeyringTransport,
 } from "../../lib/src/index.js";
 import type { AccountChannel } from "../account/sign-in.js";
+import { type AsideKeyring, AsideStore } from "./aside-store.js";
 import type { AccountLocal, KeyringLocal } from "./local.js";
 import { type AccountKeyring, isAccountKeyring } from "./ref.js";
 import type { KeyringSessionOptions, KeyringStatus } from "./session.js";
@@ -68,4 +70,25 @@ export function sessionOptions(
     setTimer: (run, ms) => env.setTimer(run, ms),
     ...(onStatus && { onStatus }),
   };
+}
+
+/** The set-aside store of a tab, or of the plugin's vault (ADR-0073): its
+ * lists are keyrings of the server at `apiBase`, an account's too, created
+ * by `create` — as the host creates a keyring, its authentication
+ * included. */
+export function asideStore(
+  env: KeyringEnvironment,
+  apiBase: string,
+  keyring: () => Promise<AsideKeyring | undefined>,
+  create: () => Promise<KeyringCredentials>,
+): AsideStore {
+  const fetchFn = (url: string, init?: RequestInit) => env.fetch(url, init);
+  return new AsideStore({
+    keyring,
+    transport: (credentials) =>
+      httpKeyringTransport(apiBase, credentials, fetchFn),
+    create,
+    remove: (credentials) => deleteKeyring(apiBase, credentials, fetchFn),
+    setTimer: (run, ms) => env.setTimer(run, ms),
+  });
 }

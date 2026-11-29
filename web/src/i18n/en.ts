@@ -487,6 +487,10 @@ export const en = {
   moreFormatting: "More",
   insert: "Insert",
   anchorMenu: "Headings of the document",
+  sectionNotFound: "No heading of the document matches this link.",
+  writeHere: "Write here",
+  writeHereHelp:
+    "The caret at the start of what you read, the formatting bar shown",
   hideToolbar: "Hide the formatting toolbar",
   showToolbar: "Show the formatting toolbar",
 
@@ -506,9 +510,9 @@ export const en = {
     "Type / at the start of a line to insert a heading, a list, a table…",
   helpAnchor: "Type ](# or [[# in a link to choose a heading of the document.",
   helpAnnotationText:
-    "Comments and replies show emphasis, lists, quotes, code and links that leave the document; not headings, tables, images, formulas, nor links inside it.",
+    "Comments and replies show emphasis, lists, quotes, code, links that leave the document and links to one of its sections, [text](#heading) or [[#heading]], which # offers as you type; not headings, tables, images, nor formulas.",
   helpAwaiting:
-    "« To answer » counts the open annotations whose last entry is someone else's; ‹ › or F8 / Shift+F8 go from one to the next in the text, « Nothing to add » sets one aside until its next reply.",
+    "« To answer » counts the open annotations whose last entry is someone else's; ‹ › or F8 / Shift+F8 go from one to the next — by priority, first those on your text, then replies, then the others (▾ to change it, and the names you write under) —, « Nothing to add » sets one aside until its next reply, on each of your devices that share « My documents ».",
   helpSuggestAtCaret:
     "Without selecting anything, « Suggest » proposes a text at the caret (in Review, for those who can also write). At the start of a heading, an item or a quote, it asks where to add it: as a new paragraph before the line, or at the start of its text.",
   helpAnnotate: "Comment on the selection",
@@ -526,6 +530,9 @@ export const en = {
   helpUndo: "Undo",
   helpRedo: "Redo",
   helpFollow: "Open a link; go from a footnote to its text, and back",
+  helpStepAwaiting: "Go to the next annotation to answer, or the previous one",
+  helpJumpBack:
+    "Back to where you were before a link, the outline or F8; then forward again",
   // ------------------------------------------------------------ first visit
   welcomeWriter:
     "This document is written in Markdown. The formatting shows as you type; the markup (**bold**, # heading…) stays visible on the line you write on. Type / to insert a heading, a list, a table.",
@@ -574,6 +581,7 @@ export const en = {
   whoWrote: "Who wrote",
   whoWroteHelp:
     "Colors the text by the person who typed it: a paste or a move is whoever made it, a deletion leaves nothing to see. Names are not verified.",
+  hideWhoWrote: "Hide who wrote",
   whoWroteLegend: "Who wrote the text shown",
   wroteAt: (name: string, when: string) => `${name}, ${when}`,
   everyone: (n: number) => `Everyone (${n})`,
@@ -717,7 +725,20 @@ export const en = {
   filterClosed: (n: number) => `Closed (${n})`,
   filterAll: (n: number) => `All (${n})`,
   noClosed: "No closed annotation.",
+  acceptedOtherText: "Accepted with another text than the one proposed.",
+  /** ADR-0071 CT5: the text under a comment's range isn't its quote. */
+  changedSinceAnnotation: "Changed since it was annotated. The annotated text:",
+  changedSinceSuggestion:
+    "The text changed since the suggestion. It was made on:",
   decidedBy: (name: string) => `by ${name}`,
+  reattach: "Reattach…",
+  reattachFound: (at: number, count: number) =>
+    count === 1 ? "Found here." : `Found here (${at} of ${count}).`,
+  reattachNotFound: "Text not found: select it in the document.",
+  reattachHere: "Reattach here",
+  reattachNext: "Next",
+  reattachToSelection: "Reattach to the selected text",
+  reattachNoSelection: "Select the text in the document first.",
   textDeleted: "Text deleted",
   seeAnnotatedText: "See the annotated text",
   hideAnnotatedText: "Hide the annotated text",
@@ -772,6 +793,10 @@ export const en = {
     `${n} ${plural(n, { one: "annotation awaits", other: "annotations await" })} your reply`,
   nothingAwaiting: "Nothing to answer",
   previousAwaiting: "Previous annotation to answer",
+  previousPosition: "Back to the previous position",
+  goToPerson: (said: string) => `${said} — go to their cursor`,
+  personNotPlaced: (said: string) => `${said} — cursor not placed yet`,
+  nextPosition: "Forward to the next position",
   nextAwaiting: "Next annotation to answer",
   // Alerts of what awaits my reply (ADR-0060 §1)
   alertReply: (name: string, text: string) => `${name} replied: ${text}`,
@@ -812,6 +837,53 @@ export const en = {
   walkAwaiting: "To answer",
   walkChoice: "What the review walks through",
   nothingLeftToAnswer: "Nothing left to answer.",
+  // What awaits my reply by tier (ADR-0074)
+  tierName1: "On my text",
+  tierName2: "Replies",
+  tierName3: "Others",
+  tierCount: (name: string, n: number) => `${name}, ${n}`,
+  tierLimit: (name: string) => `Only « ${name} »; click again for all`,
+  tierStep: (name: string, at: number, of: number) => `${name}, ${at} of ${of}`,
+  tierMark1: "To answer, on your text",
+  tierMark2: "To answer, a reply",
+  tierGlyph1: "✎",
+  tierGlyph2: "↩",
+  awaitingMenu: "What to answer first",
+  byPriority: "By priority",
+  byPriorityHint: "my text, then replies, then the others",
+  knowMyText: "Know me in the text",
+  myNameNow: "you, now",
+  myNameSigned: "signed by one of your keys",
+  toggleAwaitingTiers: "Answer annotations by priority, or in the text's order",
+  // ---------------------------- retracting one's own (ADR-0067)
+  retract: "Retract",
+  retractReplyLabel: "Retract my reply",
+  retractAnnotationTitle: "Retract your annotation?",
+  retractReplyTitle: "Retract your reply?",
+  retractSeen:
+    "In Collab Link, nobody sees it any more once the retraction reaches them: at once for whoever has the document open, at their next connection for whoever is offline, who still sees it until then.",
+  retractKept:
+    "It stays in the document's data (its history): anyone with a link can still read it with another tool, such as another client or the browser's developer tools. What was already taken from it stays too: a notification received, an export made.",
+  retractFinal: "Collab Link won't show it again: this can't be undone.",
+  retractOthers: (count: number, names: string) =>
+    `Its thread goes with it, including ${count} ${plural(count, { one: "reply", other: "replies" })} by others: ${names}.`,
+  retractAccepted:
+    "The accepted text stays in the document: retracting doesn't undo a decision.",
+  retractHow: "How to really erase it",
+  retractHowLead:
+    "Only deleting the document removes it from the server. An editor can start again from a new document:",
+  retractStepExport:
+    "export the document with its annotations (Document menu, CriticMarkup);",
+  retractStepEdit: "remove from the file what must no longer appear;",
+  retractStepImport: "import the file into a new document;",
+  retractStepShare: "share the new document's links;",
+  retractStepDelete:
+    "delete the old document: it then disappears from the server.",
+  retractHowLoses:
+    "This loses the history, the closed annotations, the decisions and the signatures; attached images must be attached again.",
+  retractHowCannot:
+    "Nothing erases the copies already on the participants' devices, the notifications received or the exports made.",
+  retractConfirm: "Retract for good",
   waitingForText: "waiting for text",
   // ------------------------------------------- the Obsidian plugin
   pluginOpenLink: "Open a link",

@@ -557,6 +557,24 @@ try {
           ) {
             await click(".layout-margin .annotation-item");
             await check(`${label}-margin`);
+            // Retracting one's own (ADR-0067): the confirmation, open
+            // with how to really erase it, then cancelled.
+            if (await visible(".annotation-item.active .card-retract")) {
+              await click(".annotation-item.active .card-retract");
+              if (!(await visible("dialog.retract-dialog[open]")))
+                problems.push(`${label}: no confirmation of a retraction`);
+              else {
+                await click(
+                  "dialog.retract-dialog details.retract-how summary",
+                );
+                await check(`${label}-retract`);
+                await click("dialog.retract-dialog .retract-cancel");
+                if (await visible("dialog.retract-dialog[open]"))
+                  problems.push(
+                    `${label}: « Cancel » left the confirmation open`,
+                  );
+              }
+            }
             await page.keyboard.press("Escape");
           }
           if (width === 1440 && (await visible(".annotations-filter"))) {
@@ -639,6 +657,109 @@ try {
     await page.waitForSelector(at(".home"), { timeout: 30_000 });
     await sleep(500);
   };
+  // Reattaching (ADR-0068 DP9): a comment whose word another deleted, the
+  // same word further on; « Reattach… » open on its card in the margin,
+  // its place shown, each theme; cancelled, nothing written.
+  {
+    const gone = await lib.createDocument(SERVER);
+    const goneLinks = await lib.documentLinks(
+      `${SERVER}/`,
+      gone.documentId,
+      gone.keyMaterial,
+      gone.editSecret,
+    );
+    const writer = await lib.openLink(goneLinks.edit);
+    writer.content
+      .getText("content")
+      .insert(0, "Un passage commenté, puis plus loin le passage encore.");
+    writer.content.commit();
+    lib.createAnnotation(writer.content, writer.annotations, {
+      type: "comment",
+      start: 3,
+      end: 10,
+      author: "a reviewer",
+      body: "Sur ce passage.",
+    });
+    await sleep(1000);
+    writer.close?.();
+    const deleter = await lib.openLink(goneLinks.edit);
+    await until("the text, at the deleter", () =>
+      deleter.content.getText("content").toString().includes("encore"),
+    );
+    deleter.content.getText("content").delete(3, 8);
+    deleter.content.commit();
+    await sleep(1000);
+    deleter.close?.();
+    await setTheme("light");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLink(goneLinks.edit);
+    for (const theme of ["light", "dark"]) {
+      await setTheme(theme);
+      const label = `reattach-${theme}-1440`;
+      if (!(await visible(".layout-margin .annotation-item"))) {
+        problems.push(`${label}: no card in the margin`);
+        continue;
+      }
+      await click(".layout-margin .annotation-item");
+      if (!(await visible(".annotation-item.active .card-reattach-start"))) {
+        problems.push(`${label}: no « Reattach… »`);
+        continue;
+      }
+      await click(".annotation-item.active .card-reattach-start");
+      if (!(await visible(".annotation-item.active .reattach-here")))
+        problems.push(`${label}: the word further on not found`);
+      if (!(await visible(".cm-located, .cm-located-point")))
+        problems.push(`${label}: the place found is not marked`);
+      await check(label);
+      await click(".annotation-item.active .reattach-cancel");
+      await page.keyboard.press("Escape");
+    }
+  }
+
+  // The quote (ADR-0071 CT5): a comment whose word was rewritten since;
+  // its card in the margin says so and shows the word, each theme.
+  {
+    const quoted = await lib.createDocument(SERVER);
+    const quotedLinks = await lib.documentLinks(
+      `${SERVER}/`,
+      quoted.documentId,
+      quoted.keyMaterial,
+      quoted.editSecret,
+    );
+    const writer = await lib.openLink(quotedLinks.edit);
+    writer.content
+      .getText("content")
+      .insert(0, "Un passage commenté, puis la suite du texte.");
+    writer.content.commit();
+    lib.createAnnotation(writer.content, writer.annotations, {
+      type: "comment",
+      start: 3,
+      end: 10,
+      author: "a reviewer",
+      body: "Sur ce passage.",
+    });
+    writer.content.getText("content").insert(4, "-");
+    writer.content.commit();
+    await sleep(1000);
+    writer.close?.();
+    await setTheme("light");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLink(quotedLinks.edit);
+    for (const theme of ["light", "dark"]) {
+      await setTheme(theme);
+      const label = `quote-${theme}-1440`;
+      if (!(await visible(".layout-margin .annotation-item"))) {
+        problems.push(`${label}: no card in the margin`);
+        continue;
+      }
+      await click(".layout-margin .annotation-item");
+      if (!(await visible(".annotation-item.active .card-changed")))
+        problems.push(`${label}: the rewritten text not said`);
+      await check(label);
+      await page.keyboard.press("Escape");
+    }
+  }
+
   await setTheme("light");
   await page.setViewportSize({ width: 1440, height: 900 });
   await myDocuments();

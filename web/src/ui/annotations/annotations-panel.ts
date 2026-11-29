@@ -7,13 +7,26 @@ import {
   type AnnotationsView,
   type DocumentSigning,
   type LocalDecisions,
+  type RangeAnchor,
+  type Reply,
   type ReplyDraft,
   type Role,
   type SignatureIndex,
+  type SignatureView,
   SuggestionTooLarge,
   TextTooLarge,
+  type Wait,
+  acceptanceChange,
+  anchorRange,
+  annotationAnchor,
+  changeDependencies,
   draftAddition,
   draftReply,
+  reanchorAnnotations,
+  resolveAnnotation,
+  resolveRange,
+  retractAnnotation,
+  retractReply,
   sealAnnotation,
   sealReply,
   tryDraftAnnotation,
@@ -23,11 +36,18 @@ import {
 import { revealInDrawnBlock } from "../../editor/drawn-blocks.js";
 import type { DocumentEditor } from "../../editor/editor.js";
 import { locate } from "../../editor/located-passage.js";
+import { placesOf } from "../../history/index.js";
 import { t } from "../../i18n/index.js";
 import { count, span } from "../../perf/index.js";
+import { AcceptedTexts } from "../../view-model/accepted-texts.js";
 import { ActiveAnnotation } from "../../view-model/active-annotation.js";
-import type { AwaitingIndex } from "../../view-model/awaiting-index.js";
-import { lastEntryId } from "../../view-model/awaiting.js";
+import type {
+  AwaitingIndex,
+  MeSource,
+} from "../../view-model/awaiting-index.js";
+import type { AwaitingTiers } from "../../view-model/awaiting-tiers-index.js";
+import type { Tier } from "../../view-model/awaiting-tiers.js";
+import { lastEntryId, threadOf } from "../../view-model/awaiting.js";
 import {
   OWN_SIGNATURE,
   type OwnSignature,
@@ -48,6 +68,12 @@ import { SIGNER_KEYS, type SignerKeys } from "./signer-keys.svelte.js";
 import { thenTextAt } from "./then-text.js";
 
 const NONE: ReadonlySet<string> = new Set();
+/** Without the document's signatures: every entry unsigned. */
+const UNSIGNED_VIEW: SignatureView = {
+  of: () => ({ signed: false }),
+  version: () => "",
+  settled: true,
+};
 
 /** What the user did in the panel, reported before it is carried out (for
  * scenario traces, `trace/`). */
@@ -73,7 +99,21 @@ export type PanelAction =
     }
   | { kind: "propose"; id: string; decision: "accept" | "reject" }
   | { kind: "resolve"; id: string }
-  | { kind: "reply"; id: string; body: string };
+  | { kind: "reply"; id: string; body: string }
+  | {
+      kind: "retract";
+      id: string;
+      reply?: { id?: string; author: string; createdAt: number; body: string };
+    }
+  | { kind: "reattach"; id: string; start: number; end: number };
+
+/** « Reattach… » on a card (ADR-0068 DP9): the places found, the one
+ * shown. */
+export interface ReattachState {
+  id: string;
+  count: number;
+  at: number;
+}
 
 export interface AnnotationsPanel {
   /** Creates an annotation of `type` on the editor's selection: what the
@@ -93,12 +133,22 @@ export interface AnnotationsPanel {
    * to show, or nothing. What the card's field calls, and the trace
    * replay. */
   reply(id: string, body: string): string | undefined;
+  /** Retracts an annotation, or one of its replies as read (ADR-0067):
+   * once confirmed — what the dialog's confirmation calls, and the trace
+   * replay. */
+  retract(id: string, reply?: Reply): void;
+  /** Reattaches an annotation whose text is deleted onto `[start, end)`
+   * of today's text (ADR-0068 DP9): what « Reattach here » and « Reattach
+   * to the selected text » end with, and the trace replay. */
+  reattach(id: string, start: number, end: number): void;
   /** The annotation in focus, shared with the editor. */
   readonly active: ActiveAnnotation;
   /** List, margin or bottom sheet. */
   setLayout(layout: Layout): void;
   /** In the sheet layout: shows it, on the active card. */
   openSheet(): void;
+  /** Hides the sheet, out of the review (ADR-0070 §3). */
+  closeSheet(): void;
   /** The review: the sheet walks through what is left to
    * decide, and goes on after each decision. */
   setReview(on: boolean): void;
@@ -152,8 +202,15 @@ export function createAnnotationsPanel(
   /** This browser's key and why it doesn't carry the name. */
   own?: OwnSignature,
   /** What awaits my reply, and what I set aside (ADR-0050): marked on the
-   * cards; without it, nothing marked. */
-  awaiting?: { index: AwaitingIndex; setAside: SetAside },
+   * cards; without it, nothing marked. Who I am: what is mine offers
+   * « Retract » (ADR-0067); without it, nothing does. */
+  awaiting?: {
+    index: AwaitingIndex;
+    setAside: SetAside;
+    me?: MeSource;
+    /** Their tiers (ADR-0074 PT14, PT15): marked, and walked in order. */
+    tiers?: AwaitingTiers;
+  },
   /** Mine, and what each key signed, which the panel keeps (ADR-0051
    * §3): said in a mark's details. */
   keys?: SignerKeys,
@@ -161,12 +218,24 @@ export function createAnnotationsPanel(
    * once proposed: what may notify (ADR-0060 §5), or invite to be
    * notified. */
   onWritten: (written: Written) => void = () => {},
+  /** Holds back what this page writes on `annotations` until `after` is
+   * acked (O-44): called right before an annotation that carries a change
+   * is written, in the same turn. */
+  holdOwn: (after: readonly Wait[]) => void = () => {},
 ): AnnotationsPanel {
   const { contentDoc, annotationsDoc } = index;
+  const acceptedTexts = new AcceptedTexts(contentDoc);
   let destroyed = false;
   /** Writes a draft: at once unsigned, or once its seal is made. */
   function write(draft: AnnotationDraft): void {
+    // Its change was made on this page's text: the annotation leaves once
+    // that text is acked (ADR-0068 DP7).
+    const { change } = draft.fields;
+    const hold = () => {
+      if (change) holdOwn(changeDependencies(change));
+    };
     if (!signing) {
+      hold();
       writeAnnotation(annotationsDoc, draft);
       onWritten({ kind: "annotation" });
       render();
@@ -174,6 +243,7 @@ export function createAnnotationsPanel(
     }
     void sealAnnotation(signing, draft).then((seal) => {
       if (destroyed) return;
+      hold();
       writeAnnotation(annotationsDoc, draft, seal);
       onWritten({ kind: "annotation" });
       render();
@@ -251,10 +321,14 @@ export function createAnnotationsPanel(
 
   function decide(id: string, decision: "accept" | "reject") {
     onAction({ kind: "propose", id, decision });
-    // An acceptance carries the change as shown now (ADR-0018): what
-    // every editor imports, whatever the annotation says later.
-    const change =
-      decision === "accept" ? index.current().byId.get(id)?.change : undefined;
+    // An acceptance carries its change (ADR-0018): what every editor
+    // imports, whatever the annotation says later — made now, where its
+    // range stands, resolved exactly (ADR-0068 DP6).
+    const annotation =
+      decision === "accept"
+        ? resolveAnnotation(contentDoc, annotationsDoc, id)
+        : undefined;
+    const change = annotation && acceptanceChange(contentDoc, annotation);
     const sent = decisions.propose(id, decision, author(), change);
     if (sent && decision === "reject") {
       onWritten({ kind: "rejection", annotationId: id });
@@ -305,14 +379,119 @@ export function createAnnotationsPanel(
     return undefined;
   }
 
+  /** Retracts, once confirmed (ADR-0067, RT3, RT4): nothing written if
+   * it is gone meanwhile. Whose it is, the card decided (RT1). */
+  function retract(id: string, reply?: Reply): void {
+    if (role === "read") return;
+    onAction({
+      kind: "retract",
+      id,
+      // As read, without its signature: what the trace keeps.
+      ...(reply && {
+        reply: {
+          ...(reply.id !== undefined && { id: reply.id }),
+          author: reply.author,
+          createdAt: reply.createdAt,
+          body: reply.body,
+        },
+      }),
+    });
+    if (reply) retractReply(annotationsDoc, id, reply);
+    else retractAnnotation(annotationsDoc, id);
+    render();
+  }
+
+  /** « Reattach… » (ADR-0068 DP9): the places found at the click, kept as
+   * anchors — resolved again at each gesture, whatever was typed since —
+   * and the one shown. */
+  let reattaching:
+    | { id: string; places: RangeAnchor[]; at: number }
+    | undefined;
+  function placeShown(): { start: number; end: number } | undefined {
+    const anchor = reattaching?.places[reattaching.at];
+    const range = anchor && resolveRange(contentDoc, anchor);
+    return range && range.end > range.start ? range : undefined;
+  }
+  /** Shows the place at `reattaching.at` in the text, as « See the
+   * annotated text » shows a passage. */
+  function showPlace(): void {
+    const place = placeShown();
+    if (!reattaching || !place) {
+      unlocate(false);
+      return;
+    }
+    const { id } = reattaching;
+    const view = editor.view;
+    located = { id, back: located?.back ?? scrolledBack(view) };
+    active.set(id, "card");
+    if (editor.hosted) revealInDrawnBlock(view, place.start);
+    view.dispatch({
+      effects: [
+        locate.of({ id, from: place.start, to: place.end }),
+        EditorView.scrollIntoView(place.start, { y: "center" }),
+      ],
+    });
+    for (const listener of locatedListeners) listener(place.start);
+  }
+  /** Looks for where its text went, at the click (DP9); the first place
+   * shown. */
+  function reattachFind(id: string): ReattachState {
+    const anchor = annotationAnchor(annotationsDoc, id);
+    const quote = index.current().byId.get(id)?.quote;
+    const found = anchor ? placesOf(contentDoc, anchor, quote).places : [];
+    const text = contentDoc.getText("content");
+    const places = found.flatMap((place) => {
+      const at = anchorRange(text, place.start, place.end);
+      return at ? [at] : [];
+    });
+    reattaching = { id, places, at: 0 };
+    showPlace();
+    return { id, count: places.length, at: 0 };
+  }
+  function reattachNext(id: string): ReattachState | undefined {
+    if (reattaching?.id !== id || reattaching.places.length === 0) {
+      return undefined;
+    }
+    reattaching.at = (reattaching.at + 1) % reattaching.places.length;
+    showPlace();
+    return { id, count: reattaching.places.length, at: reattaching.at };
+  }
+  function reattachHere(id: string): void {
+    const place = reattaching?.id === id ? placeShown() : undefined;
+    reattachEnd(id, false);
+    if (place) reattach(id, place.start, place.end);
+  }
+  /** On the editor's selection; an error to show if there is none. */
+  function reattachToSelection(id: string): string | undefined {
+    const { from, to } = editor.view.state.selection.main;
+    if (to <= from) return t().reattachNoSelection;
+    reattachEnd(id, false);
+    reattach(id, from, to);
+    return undefined;
+  }
+  function reattachEnd(id: string, back: boolean): void {
+    if (reattaching?.id !== id) return;
+    reattaching = undefined;
+    if (located?.id === id) unlocate(back);
+  }
+  function reattach(id: string, start: number, end: number): void {
+    if (role === "read" || end <= start) return;
+    onAction({ kind: "reattach", id, start, end });
+    reanchorAnnotations(contentDoc, annotationsDoc, [
+      { id, range: { start, end } },
+    ]);
+    render();
+  }
+
   /** « Nothing to add », or put back (ADR-0050 §4): at its last entry. */
   function setAside(id: string, aside: boolean): void {
     // Not traced: nothing is written to the document.
     if (!awaiting) return;
     const annotation = index.current().byId.get(id);
-    if (aside && annotation) {
-      awaiting.setAside.set(id, lastEntryId(annotation));
-    } else awaiting.setAside.clear(id);
+    if (!annotation) return;
+    if (aside) awaiting.setAside.set(id, lastEntryId(annotation));
+    // Put back at its last entry too (ADR-0073, MC5).
+    else awaiting.setAside.clear(id, lastEntryId(annotation));
     render();
   }
 
@@ -369,6 +548,14 @@ export function createAnnotationsPanel(
         else decide(id, action);
       },
       onReply: reply,
+      onRetract: retract,
+      onReattach: {
+        find: reattachFind,
+        next: reattachNext,
+        here: reattachHere,
+        selection: reattachToSelection,
+        cancel: (id: string) => reattachEnd(id, true),
+      },
       onSetAside: setAside,
       onSeeText: seeText,
       onHideText: (id: string, back: boolean) => {
@@ -384,6 +571,7 @@ export function createAnnotationsPanel(
     setLayout(layout: Layout): void;
     fold(): void;
     openSheet(): void;
+    closeSheet(): void;
     openList(): HTMLElement | undefined;
     setReview(on: boolean): void;
     step(by: number): void;
@@ -404,6 +592,8 @@ export function createAnnotationsPanel(
         signed: string;
         awaits: ReadonlySet<string>;
         aside: ReadonlySet<string>;
+        me: unknown;
+        tiers: ReadonlyMap<string, Tier> | undefined;
       }
     | undefined;
   /** The version of the marks the cards show. */
@@ -415,12 +605,16 @@ export function createAnnotationsPanel(
     const marked = marks();
     const awaits = awaiting?.index.current() ?? NONE;
     const aside = awaiting?.index.aside() ?? NONE;
+    const me = awaiting?.me?.current();
+    const tiers = awaiting?.tiers?.on ? awaiting.tiers.current() : undefined;
     if (
       shown?.view === view &&
       shown.decisions === decisions.version &&
       shown.signed === marked &&
       shown.awaits === awaits &&
-      shown.aside === aside
+      shown.aside === aside &&
+      shown.me === me &&
+      shown.tiers === tiers
     ) {
       return;
     }
@@ -430,6 +624,8 @@ export function createAnnotationsPanel(
       signed: marked,
       awaits,
       aside,
+      me,
+      tiers,
     };
     count("panel.render");
     span("panel", () => {
@@ -437,18 +633,27 @@ export function createAnnotationsPanel(
       const next = keepUnchanged(
         cards,
         view.annotations.map((annotation) =>
-          cardModel(
-            annotation,
-            view,
-            decisions,
-            role,
-            text,
-            signed,
-            awaits.has(annotation.id)
-              ? "awaiting"
-              : aside.has(annotation.id)
-                ? "set-aside"
-                : undefined,
+          withTier(
+            tiers,
+            cardModel(
+              annotation,
+              view,
+              decisions,
+              role,
+              text,
+              signed,
+              awaits.has(annotation.id)
+                ? "awaiting"
+                : aside.has(annotation.id)
+                  ? "set-aside"
+                  : undefined,
+              me &&
+                threadOf(annotation, signed ?? UNSIGNED_VIEW, me).map(
+                  (entry) => entry.owner,
+                ),
+              (annotation, accepted) =>
+                acceptedTexts.otherThanProposed(annotation, accepted),
+            ),
           ),
         ),
       );
@@ -476,6 +681,12 @@ export function createAnnotationsPanel(
       render();
     }
   });
+  const untier = awaiting?.tiers?.subscribe(() => {
+    const tiers = awaiting.tiers;
+    if (shown && shown.tiers !== (tiers?.on ? tiers.current() : undefined)) {
+      render();
+    }
+  });
   const unfollow = active.subscribe((id) => {
     // Another card chosen: the marked one folded, where it is.
     if (located && located.id !== id) {
@@ -487,11 +698,17 @@ export function createAnnotationsPanel(
     tellRendered();
   });
   render();
+  // Who I am changed (a name, a key, an account): what is mine, again.
+  const unme = awaiting?.me?.subscribe(() => {
+    if (shown && shown.me !== awaiting.me?.current()) render();
+  });
   return {
     create,
     decide,
     resolve,
     reply,
+    retract,
+    reattach,
     active,
     setLayout(layout) {
       panel.setLayout(layout);
@@ -500,6 +717,10 @@ export function createAnnotationsPanel(
     },
     openSheet() {
       panel.openSheet();
+      flushSync();
+    },
+    closeSheet() {
+      panel.closeSheet();
       flushSync();
     },
     openList: () => panel.openList(),
@@ -529,6 +750,8 @@ export function createAnnotationsPanel(
       unsubscribe();
       unsign?.();
       unawait?.();
+      untier?.();
+      unme?.();
       unfollow();
       void unmount(panel);
     },
@@ -553,4 +776,13 @@ function scrolledBack(view: EditorView): () => void {
   return () => {
     if (scroller) scroller.scrollTop = top;
   };
+}
+
+/** The card with its tier, if it awaits (ADR-0074 PT14). */
+function withTier(
+  tiers: ReadonlyMap<string, Tier> | undefined,
+  card: CardModel,
+): CardModel {
+  const tier = card.awaiting === "awaiting" ? tiers?.get(card.id) : undefined;
+  return tier ? { ...card, tier } : card;
 }

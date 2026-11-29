@@ -1,5 +1,5 @@
 import { SignatureIndex } from "../../lib/src/index.js";
-import { nameRemoteCursors } from "../editor/remote-cursors.js";
+import { nameRemoteCursors, showRemoteName } from "../editor/remote-cursors.js";
 import { shownName } from "../ui/annotations/card-model.js";
 import { createHereNow } from "../ui/header/here-now.js";
 import type { OpenedDocument } from "./open-document.js";
@@ -13,6 +13,8 @@ export function followPresence(
     documentId: string;
     parent: HTMLElement;
     trusted<T extends SignatureIndex>(index: T): T;
+    /** Goes to a person's caret (phase 43, decision 3). */
+    go?: (at: number) => void;
     stops: (() => void)[];
   },
 ): void {
@@ -24,9 +26,21 @@ export function followPresence(
       presence: opened.presence,
     }),
   );
-  createHereNow(options.parent, opened.presence, presenceSignatures);
+  const { go } = options;
+  const view = opened.client.editor.view;
+  createHereNow(
+    options.parent,
+    opened.presence,
+    presenceSignatures,
+    // Their name shown too (ADR-0072 EC5).
+    go &&
+      ((at, key) => {
+        go(at);
+        showRemoteName(view, key);
+      }),
+  );
   options.stops.push(
-    nameRemoteCursors(opened.client.editor.view, {
+    nameRemoteCursors(view, {
       name: (other) => {
         const verdict = presenceSignatures.current().of("presence", other.key);
         return verdict

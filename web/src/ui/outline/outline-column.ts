@@ -258,8 +258,10 @@ export function createOutlineColumn(
   const markCurrent = () => {
     pending = false;
     if (!shown()) return;
-    // Under the view's header, however tall it is now.
-    aside.style.setProperty("--outline-top", `${surfaces.readingTop()}px`);
+    // Under the view's header, however tall it is now: beside the text,
+    // not under what sticks over it (ADR-0075, OD6).
+    const top = surfaces.headerBottom?.() ?? surfaces.readingTop();
+    aside.style.setProperty("--outline-top", `${top}px`);
     outline.setCurrent(currentHeading(shownList, topLine()));
     flushSync();
     outline.showCurrent(drawer.open ? drawer : holder);

@@ -11,6 +11,7 @@ import {
   MAX_MESSAGE_BYTES,
   type Role,
   SignatureIndex,
+  type Wait,
   decisionSealer,
   watchDecisionEffects,
 } from "../../lib/src/index.js";
@@ -26,6 +27,7 @@ import { imageInsertion } from "../editor/image-insertion.js";
 import { attachedImagesFacet } from "../editor/live-widgets.js";
 import { attachRemoteImages } from "../editor/remote-image-grants.js";
 import { t } from "../i18n/index.js";
+import type { Jumps } from "../navigation/jumps.js";
 import { toBase64 } from "../trace/format.js";
 import { TraceRecorder } from "../trace/recorder.js";
 import { takeSnapshot } from "../trace/snapshot.js";
@@ -39,6 +41,7 @@ import { attachKeyNav } from "../ui/annotations/key-nav.js";
 import { type MarginPlace, attachMargin } from "../ui/annotations/margin.js";
 import { attachSelectionToolbar } from "../ui/annotations/selection-toolbar.js";
 import { SignerKeys } from "../ui/annotations/signer-keys.svelte.js";
+import { StoredTiersSwitch } from "../ui/annotations/tiers-switch.js";
 import {
   type AuthorshipView,
   attachAuthorshipView,
@@ -57,10 +60,13 @@ import {
 } from "../view-model/active-annotation.js";
 import type { AttachedImages } from "../view-model/attached-images.js";
 import { AwaitingIndex, type MeSource } from "../view-model/awaiting-index.js";
+import { AwaitingTiers } from "../view-model/awaiting-tiers-index.js";
+import { MyNames } from "../view-model/my-names.js";
 import type { OwnSignature } from "../view-model/own-signature.svelte.js";
 import { PageMe } from "../view-model/page-me.js";
 import { createRemoteImages } from "../view-model/remote-images.js";
 import { SetAside } from "../view-model/set-aside.js";
+import { followMovedText } from "./follow-moves.js";
 
 export interface WiredClient {
   editor: DocumentEditor;
@@ -77,8 +83,15 @@ export interface WiredClient {
   panel: AnnotationsPanel;
   /** What I set aside (ADR-0050 §4). */
   setAside: SetAside;
+  /** The names I go by in the text (ADR-0074 PT6, PT7). */
+  myNames: MyNames;
   /** What awaits my reply (ADR-0050 §1). */
   awaiting: AwaitingIndex;
+  /** Their tiers (ADR-0074), and by priority or not (PT11). */
+  tiers: AwaitingTiers;
+  tiersSwitch: StoredTiersSwitch;
+  /** Who I am (ADR-0050 §2): what is mine offers « Retract » (ADR-0067). */
+  me: MeSource;
   /** Makes the annotation the active one, as a click on its card. */
   show(id: string): void;
   /** Goes to the first, the next or the previous of what awaits my reply,
@@ -114,7 +127,13 @@ export function wireClient(options: {
   /** Read at each action: the pseudonym may change. */
   author: () => string;
   documentId: string;
-  publishDecision: (record: Uint8Array) => void;
+  /** `after`: what the record waits for (O-44), the dependencies of the
+   * change it carries. */
+  publishDecision: (record: Uint8Array, after?: readonly Wait[]) => void;
+  /** Holds back what this page writes on `annotations` from now on until
+   * `after` is acked (O-44): an annotation carrying a change made on text
+   * this page typed. */
+  holdOwn?: (after: readonly Wait[]) => void;
   /** The role of the link (default: edit, as a replay runs). */
   role?: Role;
   /** Publishes a change the effects imported (`DocumentConnection.adopt`). */
@@ -132,6 +151,9 @@ export function wireClient(options: {
   /** Opens the writing help, from the toolbar; without it,
    * the toolbar has no help button. */
   onHelp?: () => void;
+  /** The view's jumps (ADR-0069): ‹ › over what awaits me and over a key's
+   * annotations tell them before each step. */
+  jumps?: Pick<Jumps, "leaving">;
   /** A host's editor in Write; default: the
    * page's. */
   editor?: EditorFactory;
@@ -152,6 +174,8 @@ export function wireClient(options: {
   onWritten?: (written: Written) => void;
   /** What I set aside, as the local record kept it; default: nothing. */
   setAside?: SetAside;
+  /** The names I ticked, as the local record kept them; default: none. */
+  myNames?: MyNames;
   /** Who « I » am (ADR-0050 §2); default: the author's name, no key. */
   me?: MeSource;
   /** The document's attached images (ADR-0057 §8); without them (tests,
@@ -168,6 +192,10 @@ export function wireClient(options: {
     }),
     ...(options.onTrap && { onTrap: options.onTrap }),
     ...(options.editor && { provide: options.editor }),
+    // The annotations in text an editor moves follow it (ADR-0068 DP5).
+    ...(role === "edit" && {
+      onMove: followMovedText(contentDoc, annotationsDoc),
+    }),
   });
   // Decisions (ADR-0013): proposals go out on the decisions channel; the
   // confirmed log alone decides, and its effects are applied from it.
@@ -234,6 +262,7 @@ export function wireClient(options: {
     options.previewLoaders,
     options.modesParent,
     options.margin?.wide,
+    options.margin?.narrow,
   );
   createDocumentFiles(options.filesParent ?? views.bar, {
     editor,
@@ -262,13 +291,13 @@ export function wireClient(options: {
     : undefined;
   const decisions = new LocalDecisions(
     log,
-    (record) => {
+    (record, after) => {
       recorder?.info({
         kind: "published",
         channel: "decisions",
         bytes: toBase64(record),
       });
-      options.publishDecision(record);
+      options.publishDecision(record, after);
     },
     undefined,
     MAX_MESSAGE_BYTES - FRAME_OVERHEAD,
@@ -282,6 +311,7 @@ export function wireClient(options: {
   // result once an editor's operations arrive.
   if (role === "edit") watchDecisionEffects(index, log, options.adopt);
   const setAside = options.setAside ?? new SetAside();
+  const myNames = options.myNames ?? new MyNames();
   const me = options.me ?? new PageMe(author());
   const awaiting = new AwaitingIndex({
     annotations: index,
@@ -290,6 +320,16 @@ export function wireClient(options: {
     me,
     setAside,
     role,
+  });
+  // In what order (ADR-0074): by priority unless this device says not.
+  const tiersSwitch = new StoredTiersSwitch(options.preferences);
+  const tiers = new AwaitingTiers({
+    awaiting,
+    annotations: index,
+    signatures,
+    me,
+    myNames,
+    switch: tiersSwitch,
   });
   // Mine, said among the keys of a name (ADR-0051 §3).
   const signerKeys = new SignerKeys();
@@ -310,9 +350,10 @@ export function wireClient(options: {
     options.signing,
     signatures,
     options.ownSignature,
-    { index: awaiting, setAside },
+    { index: awaiting, setAside, me, tiers },
     signerKeys,
     options.onWritten,
+    options.holdOwn,
   );
   attachPreviewMarks(views.preview, editor.view, index, active);
   // What awaits my reply, beside the modes (ADR-0050 §5): not for a
@@ -324,7 +365,10 @@ export function wireClient(options: {
           awaiting,
           index,
           active,
+          tiers: { index: tiers, switch: tiersSwitch, myNames, me },
           ...(options.margin && { keys: options.margin.keys }),
+          mac: options.mac ?? false,
+          ...(options.jumps && { leaving: () => options.jumps?.leaving() }),
         });
   // The key brought forward, beside the modes (ADR-0051 §4): a reader
   // too may look at who wrote what.
@@ -332,6 +376,7 @@ export function wireClient(options: {
     keys: signerKeys,
     index,
     active,
+    ...(options.jumps && { leaving: () => options.jumps?.leaving() }),
   });
   if (options.margin) {
     attachMargin({
@@ -353,9 +398,6 @@ export function wireClient(options: {
     parent: options.editorParent as HTMLElement,
     views,
     ...(options.margin?.narrow && { narrow: options.margin.narrow }),
-    ...(options.margin?.readingTop && {
-      readingTop: options.margin.readingTop,
-    }),
   });
   createFormatToolbar(views, editor, {
     role,
@@ -404,7 +446,11 @@ export function wireClient(options: {
     signatures,
     panel,
     setAside,
+    myNames,
     awaiting,
+    tiers,
+    tiersSwitch,
+    me,
     authorship,
     show: (id) => active.set(id, "card"),
     ...(awaitingNav && { stepAwaiting: awaitingNav.step }),

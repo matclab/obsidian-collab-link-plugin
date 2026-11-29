@@ -48,7 +48,17 @@ export type InputEvent =
     }
   | { kind: "propose"; id: string; decision: "accept" | "reject" }
   | { kind: "resolve"; id: string }
-  | { kind: "reply"; id: string; body: string };
+  | { kind: "reply"; id: string; body: string }
+  /** A retraction confirmed (ADR-0067): an annotation, or one of its
+   * replies as it was read. */
+  | {
+      kind: "retract";
+      id: string;
+      reply?: { id?: string; author: string; createdAt: number; body: string };
+    }
+  /** An annotation whose text is deleted reattached onto `[start, end)`
+   * of the text then (ADR-0068 DP9). */
+  | { kind: "reattach"; id: string; start: number; end: number };
 
 /** What a client merely reports — not replayed, shown with the rest. */
 export type InfoEvent =

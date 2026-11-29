@@ -16,6 +16,8 @@ import { count } from "../../perf/index.js";
 import type { ViewSwitch } from "../reading/view-switch.js";
 import { NEVER, type ScreenQuery } from "../view-width.js";
 import Toolbar from "./FormatToolbar.svelte";
+import WriteHere from "./WriteHere.svelte";
+import { trackWriting } from "./writing-state.js";
 
 /** Where this browser keeps the toolbar hidden: a
  * preference, never shared. */
@@ -66,7 +68,10 @@ export interface FormatToolbar {
  * the text: for an editor in the page's editor only — a host's has its
  * own (ADR-0046 §7). Shown in Write over the editor; its state is the
  * selection's, computed once per update that moves it, changes the text
- * or the parse, and only while it shows. */
+ * or the parse, and only while it shows. On a narrow view, first in the
+ * block that sticks under the header instead, shown while one writes
+ * (ADR-0075, OD2), with « Write here » at the end of the text's column
+ * (OD3); the styles read the view's `data-writing`. */
 export function createFormatToolbar(
   views: ViewSwitch,
   editor: DocumentEditor,
@@ -83,9 +88,13 @@ export function createFormatToolbar(
   if (editor.hosted || options.role !== "edit") return undefined;
   const { view } = editor;
   let shown = storedToolbar(options.preferences);
+  // Its place in the bar, kept while the line is in the block that sticks
+  // (OD2): nothing in the bar moves as the view's width changes.
+  const place = document.createElement("div");
+  place.className = "format-place";
+  views.bar.prepend(place);
   const toolbar = mount(Toolbar, {
-    target: views.bar,
-    anchor: views.bar.firstChild ?? undefined,
+    target: place,
     props: {
       shortcuts: shortcutLabels(options.mac),
       ...(options.onHelp && { onHelp: options.onHelp }),
@@ -111,6 +120,7 @@ export function createFormatToolbar(
   };
   const apply = () => {
     toolbar.setVisible(!view.dom.hidden);
+    here.setShown(!view.dom.hidden);
     toolbar.setShown(shown);
     refresh();
     flushSync();
@@ -131,17 +141,57 @@ export function createFormatToolbar(
     ),
   });
   const narrow = options.narrow ?? NEVER;
+  const line = place.firstElementChild as HTMLElement;
   const fit = () => {
     toolbar.setNarrow(narrow.matches());
     flushSync();
+    if (narrow.matches()) views.head.prepend(line);
+    else place.append(line);
   };
+  // Writing: the focus in the editor or the line (OD2, OD4, OD5).
+  const root = view.dom.closest<HTMLElement>(".document-view") ?? views.head;
+  const writing = trackWriting({
+    root,
+    writes: (target) =>
+      target instanceof Node &&
+      (view.dom.contains(target) || line.contains(target)),
+    anchor: view.dom,
+  });
+  // « Write here » (OD3): last in the text's column.
+  const here = mount(WriteHere, {
+    target: views.head.parentElement ?? views.head,
+    props: {
+      onWrite() {
+        const top = views.head.getBoundingClientRect().bottom;
+        view.dispatch({
+          selection: { anchor: firstLineRead(view, top) },
+          userEvent: "select",
+        });
+        view.focus();
+      },
+    },
+  });
   narrow.onChange(fit);
   views.onMode(apply);
   fit();
   apply();
   return {
     destroy() {
+      writing.destroy();
+      void unmount(here);
       void unmount(toolbar);
     },
   };
+}
+
+/** The start of the first line under `top` (the window's pixels): where
+ * the reader is, under what sticks over the text (OD3). */
+function firstLineRead(view: EditorView, top: number): number {
+  const y = top - view.documentTop;
+  const block = view.lineBlockAtHeight(Math.max(0, y));
+  // Mostly under what sticks: the next one, if any. Barely cut (a
+  // rounding of the boxes), it is read.
+  const hidden = y - block.top > block.height / 2;
+  if (hidden && block.to < view.state.doc.length) return block.to + 1;
+  return block.from;
 }

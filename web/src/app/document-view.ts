@@ -25,14 +25,20 @@ import {
   savePseudonym,
   storedPseudonym,
 } from "../identity/pseudonym.js";
+import type { AsideStore } from "../keyring/aside-store.js";
 import type { DocumentAssociation } from "../keyring/document-association.js";
 import type { DocumentKeyring } from "../keyring/hooks.js";
+import { listenJumpKeys } from "../navigation/jump-keys.js";
+import { type TabHistory, createJumps } from "../navigation/jumps.js";
 import type { HeadingTarget } from "../outline/resolve.js";
 import { counters, enableMarks, measureSince, timings } from "../perf/index.js";
 import type { DevicePush } from "../push/device.js";
 import type { DocumentLock } from "../storage/index.js";
 import { NOTIFY_INVITES_KEY } from "../ui/alerts/alerts-invite.js";
 import type { Attention } from "../ui/alerts/alerts.js";
+import { offerAnchorFields } from "../ui/annotations/anchor-fields.js";
+import { followSectionLinks } from "../ui/annotations/section-links.js";
+import { AWAITING_TIERS_KEY } from "../ui/annotations/tiers-switch.js";
 import { createDialog } from "../ui/dialogs/dialog.js";
 import { askName } from "../ui/dialogs/name-dialog.js";
 import { type Notices, createNotices } from "../ui/dialogs/notices.js";
@@ -114,6 +120,9 @@ export interface DocumentViewEnvironment {
   /** This browser's push; without it (the plugin), this device isn't
    * offered to be notified page closed. */
   devicePush?: DevicePush;
+  /** The tab's history, which a jump enters (ADR-0069, JH6): the page's;
+   * never the plugin's, whose window is all of Obsidian. */
+  tabHistory?: TabHistory;
 }
 
 /** What a view keeps in `storage` that is a preference, not a secret: a
@@ -131,6 +140,7 @@ export const PREFERENCE_KEYS: readonly string[] = [
   TOOLBAR_KEY,
   REMOTE_IMAGES_KEY,
   NOTIFY_INVITES_KEY,
+  AWAITING_TIERS_KEY,
 ];
 
 /** The document a view opens, and what ties it to its host. */
@@ -155,6 +165,9 @@ export interface DocumentTarget {
   welcome?: boolean;
   /** « Mes documents »: what the view tells the keyring. */
   keyring?: DocumentKeyring;
+  /** The tab's set-aside store (ADR-0073): one for the tab, or for the
+   * plugin's vault, shared by its views. */
+  asideStore?: AsideStore;
   /** The key the view signs with (docs/protocol/06-identity.md);
    * omitted: nothing is signed. */
   identity?: IdentityKeys;
@@ -210,6 +223,13 @@ export interface MountedView {
   /** Goes to the next or the previous annotation that awaits my reply
    * (ADR-0050 §5): a host's command. Not for a reader, once open. */
   readonly stepAwaiting?: (by: -1 | 1) => void;
+  /** Walks what awaits my reply by priority, or in the text's order
+   * (ADR-0074 PT11, PT16): a host's command. Not for a reader, once open. */
+  readonly toggleAwaitingTiers?: () => void;
+  /** Back to the previous position, or forward again (ADR-0069): a
+   * host's commands. */
+  readonly back: () => void;
+  readonly forward: () => void;
   /** Calls `told` at each import into `content` from the server, its text
    * changed or not (`OpenedDocument.onImport`): the plugin's export
    * waits for operations Loro says nothing of. Returns how to stop. Once
@@ -355,11 +375,33 @@ export async function mountDocumentView(
   const widths = viewWidths(root);
   stops.push(() => widths.close());
   let closeDocument = async () => {};
+  // Where a jump left, to go back (ADR-0069): kept once the text is read.
+  const jumps = createJumps(env.tabHistory);
+  stops.push(() => jumps.destroy());
+  stops.push(listenJumpKeys(root, jumps, env.mac ?? false));
+  // A link to a section in an annotation (ADR-0070): followed in the view,
+  // never by the address.
+  stops.push(
+    followSectionLinks(root, {
+      follow: (id) => {
+        const found = reading?.anchor(id) ?? false;
+        if (found) wired?.panel.closeSheet();
+        return found;
+      },
+      notFound: () => showNotice(t().sectionNotFound),
+    }),
+  );
+  // And offered as one types it (SL5).
+  stops.push(
+    offerAnchorFields(root, { headings: () => reading?.headings() ?? [] }),
+  );
   const mounted: { -readonly [K in keyof MountedView]: MountedView[K] } = {
     async close() {
       for (const stop of stops.splice(0)) stop();
       await closeDocument();
     },
+    back: () => jumps.back(),
+    forward: () => jumps.forward(),
   };
   const showNotice = noticeShower(frame, () => env.reload());
   const { link, documentId: docId, perf } = target;
@@ -525,6 +567,20 @@ export async function mountDocumentView(
     localNamespace: env.localNamespace,
   });
   if (attachedImages) stops.push(() => attachedImages.close());
+  // MC8: the view looked at again, what my other devices set aside is
+  // read again.
+  const { asideStore } = target;
+  const attention = env.attention;
+  if (asideStore && attention) {
+    let watched = attention.watched();
+    stops.push(
+      attention.subscribe(() => {
+        const now = attention.watched();
+        if (now && !watched) void asideStore.refresh();
+        watched = now;
+      }),
+    );
+  }
   const opening = env.openDocument({
     ...(attachedImages && { attachedImages }),
     url: `${wsBase}/ws`,
@@ -550,11 +606,11 @@ export async function mountDocumentView(
       keys: root,
       narrow: widths.narrow,
       wide: widths.wide,
-      readingTop: () => frame.topbar.getBoundingClientRect().height,
     },
     author: () => author,
     ownSignature: own,
     me,
+    ...(target.asideStore && { asideStore: target.asideStore }),
     // What may notify (ADR-0060 §5), and what invites to be notified
     //.
     onWritten: (written) => notifications.written(written),
@@ -565,6 +621,7 @@ export async function mountDocumentView(
     preferences: storage,
     mac: env.mac ?? false,
     onHelp: () => help.open(),
+    jumps,
     local: localOptions(env, {
       showNotice,
       onUnsent: (count) => {
@@ -592,6 +649,7 @@ export async function mountDocumentView(
         apiBase: target.apiBase,
         keyring,
         showNotice,
+        jumps,
         stops,
       });
       if (!client.recorder) return;
@@ -625,6 +683,10 @@ export async function mountDocumentView(
   notifications.opened(opened);
   const { stepAwaiting } = opened.client;
   if (stepAwaiting) mounted.stepAwaiting = stepAwaiting;
+  if (stepAwaiting) {
+    const { tiersSwitch } = opened.client;
+    mounted.toggleAwaitingTiers = () => tiersSwitch.set(!tiersSwitch.on);
+  }
   reading?.column?.opened();
   if (
     link.role === "edit" &&
@@ -706,6 +768,7 @@ export async function mountDocumentView(
     documentId: docId,
     parent: header.presence,
     trusted,
+    go: (at) => reading?.reach(at),
     stops,
   });
   // Gone at once for the others (R-P5), rather than in 30 s.

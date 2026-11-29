@@ -476,6 +476,10 @@ export const fr = {
   moreFormatting: "Plus",
   insert: "Insérer",
   anchorMenu: "Titres du document",
+  sectionNotFound: "Aucun titre du document ne correspond à ce lien.",
+  writeHere: "Écrire ici",
+  writeHereHelp:
+    "Le curseur au début de ce que vous lisez, la barre de mise en forme affichée",
   hideToolbar: "Masquer la barre de mise en forme",
   showToolbar: "Afficher la barre de mise en forme",
 
@@ -496,9 +500,9 @@ export const fr = {
   helpAnchor:
     "Tapez ](# ou [[# dans un lien pour choisir un titre du document.",
   helpAnnotationText:
-    "Les commentaires et les réponses montrent l'emphase, les listes, les citations, le code et les liens qui quittent le document ; pas les titres, tableaux, images, formules, ni les liens internes.",
+    "Les commentaires et les réponses montrent l'emphase, les listes, les citations, le code, les liens qui quittent le document et ceux vers une de ses sections, [texte](#titre) ou [[#titre]], que # propose à la saisie ; pas les titres, tableaux, images ni formules.",
   helpAwaiting:
-    "« À traiter » compte les annotations ouvertes dont la dernière entrée est d'un autre ; ‹ › ou F8 / Maj+F8 vont de l'une à la suivante dans le texte, « Rien à ajouter » en met une de côté jusqu'à sa prochaine réponse.",
+    "« À traiter » compte les annotations ouvertes dont la dernière entrée est d'un autre ; ‹ › ou F8 / Maj+F8 vont de l'une à la suivante — par priorité, d'abord celles sur votre texte, puis les réponses, puis les autres (▾ pour le changer, et les noms sous lesquels vous écrivez) —, « Rien à ajouter » en met une de côté jusqu'à sa prochaine réponse, sur chacun de vos appareils qui partagent « Mes documents ».",
   helpSuggestAtCaret:
     "Sans rien sélectionner, « Suggérer » propose un texte à l'endroit du curseur (en Révision, pour qui peut aussi écrire). Au début d'un titre, d'un élément ou d'une citation, il demande où l'ajouter : en nouveau paragraphe avant la ligne, ou au début de son texte.",
   helpAnnotate: "Commenter la sélection",
@@ -516,6 +520,9 @@ export const fr = {
   helpUndo: "Annuler",
   helpRedo: "Rétablir",
   helpFollow: "Ouvrir un lien ; aller d'une note à son texte, et retour",
+  helpStepAwaiting: "Aller à l'annotation à traiter suivante, ou précédente",
+  helpJumpBack:
+    "Revenir où l'on était avant un lien, le plan ou F8 ; puis de nouveau en avant",
   // ------------------------------------------------------------ first visit
   welcomeWriter:
     "Ce document s'écrit en Markdown. La mise en forme s'affiche au fil de la frappe ; le balisage (**gras**, # titre…) reste visible sur la ligne où vous écrivez. Tapez / pour insérer un titre, une liste, un tableau.",
@@ -564,6 +571,7 @@ export const fr = {
   whoWrote: "Qui a écrit",
   whoWroteHelp:
     "Colore le texte selon la personne qui l'a tapé : un collage ou un déplacement est à qui l'a fait, une suppression ne laisse rien voir. Les noms ne sont pas vérifiés.",
+  hideWhoWrote: "Masquer qui a écrit",
   whoWroteLegend: "Qui a écrit le texte affiché",
   wroteAt: (name, when) => `${name}, ${when}`,
   everyone: (n) => `Tous (${n})`,
@@ -705,7 +713,19 @@ export const fr = {
   filterClosed: (n) => `Closes (${n})`,
   filterAll: (n) => `Toutes (${n})`,
   noClosed: "Aucune annotation close.",
+  acceptedOtherText: "Accepté avec un autre texte que celui proposé.",
+  changedSinceAnnotation: "Modifié depuis l'annotation. Texte annoté :",
+  changedSinceSuggestion:
+    "Le texte a changé depuis la suggestion. Elle portait sur :",
   decidedBy: (name) => `par ${name}`,
+  reattach: "Rattacher…",
+  reattachFound: (at, count) =>
+    count === 1 ? "Trouvé ici." : `Trouvé ici (${at} sur ${count}).`,
+  reattachNotFound: "Texte introuvable : sélectionnez-le dans le document.",
+  reattachHere: "Rattacher ici",
+  reattachNext: "Suivant",
+  reattachToSelection: "Rattacher au texte sélectionné",
+  reattachNoSelection: "Sélectionnez d'abord le texte dans le document.",
   textDeleted: "Texte supprimé",
   seeAnnotatedText: "Voir le texte annoté",
   hideAnnotatedText: "Masquer le texte annoté",
@@ -757,6 +777,10 @@ export const fr = {
     `${n} ${plural(n, { one: "annotation attend", other: "annotations attendent" })} votre réponse`,
   nothingAwaiting: "Rien à traiter",
   previousAwaiting: "Annotation à traiter précédente",
+  previousPosition: "Revenir à la position précédente",
+  goToPerson: (said) => `${said} — aller à son curseur`,
+  personNotPlaced: (said) => `${said} — curseur pas encore placé`,
+  nextPosition: "Aller à la position suivante",
   nextAwaiting: "Annotation à traiter suivante",
   alertReply: (name, text) => `${name} a répondu : ${text}`,
   alertComment: (name, text) => `${name} a commenté : ${text}`,
@@ -799,6 +823,53 @@ export const fr = {
   walkAwaiting: "À traiter",
   walkChoice: "Ce que la révision parcourt",
   nothingLeftToAnswer: "Plus rien à traiter.",
+  tierName1: "Sur mon texte",
+  tierName2: "Réponses",
+  tierName3: "Autres",
+  tierCount: (name, n) => `${name}, ${n}`,
+  tierLimit: (name) => `Seulement « ${name} » ; un second clic pour toutes`,
+  tierStep: (name, at, of) => `${name}, ${at} sur ${of}`,
+  tierMark1: "À traiter, sur votre texte",
+  tierMark2: "À traiter, une réponse",
+  tierGlyph1: "✎",
+  tierGlyph2: "↩",
+  awaitingMenu: "Quoi traiter d'abord",
+  byPriority: "Par priorité",
+  byPriorityHint: "mon texte, puis les réponses, puis les autres",
+  knowMyText: "Me reconnaître dans le texte",
+  myNameNow: "vous, maintenant",
+  myNameSigned: "signé par l'une de vos clés",
+  toggleAwaitingTiers:
+    "Parcourir les annotations à traiter par priorité, ou dans l'ordre du texte",
+  // ---------------------------- retirer ce qu'on a écrit (ADR-0067)
+  retract: "Retirer",
+  retractReplyLabel: "Retirer ma réponse",
+  retractAnnotationTitle: "Retirer votre annotation ?",
+  retractReplyTitle: "Retirer votre réponse ?",
+  retractSeen:
+    "Dans Collab Link, plus personne ne la voit dès que le retrait lui parvient : tout de suite pour qui a le document ouvert, à sa prochaine connexion pour qui est hors ligne, qui la voit encore jusque-là.",
+  retractKept:
+    "Elle reste dans les données du document (son historique) : toute personne qui en a un lien peut encore la lire avec un autre outil, comme un autre client ou les outils de développement du navigateur. Ce qui en a déjà été tiré reste aussi : une notification reçue, un export fait.",
+  retractFinal: "Collab Link ne la montrera plus : c'est définitif.",
+  retractOthers: (count, names) =>
+    `Son fil part avec elle, dont ${count} ${plural(count, { one: "réponse", other: "réponses" })} d'autres personnes : ${names}.`,
+  retractAccepted:
+    "Le texte accepté reste dans le document : retirer n'annule pas une décision.",
+  retractHow: "Comment l'effacer vraiment",
+  retractHowLead:
+    "Seule la suppression du document l'efface du serveur. Un éditeur peut repartir d'un nouveau document :",
+  retractStepExport:
+    "exporter le document avec ses annotations (menu Document, CriticMarkup) ;",
+  retractStepEdit: "retirer du fichier ce qui ne doit plus paraître ;",
+  retractStepImport: "importer le fichier dans un nouveau document ;",
+  retractStepShare: "partager les liens du nouveau document ;",
+  retractStepDelete:
+    "supprimer l'ancien document : il disparaît alors du serveur.",
+  retractHowLoses:
+    "On y perd l'historique, les annotations closes, les décisions et les signatures ; les images jointes sont à joindre de nouveau.",
+  retractHowCannot:
+    "Rien n'efface les copies déjà sur les appareils des participants, les notifications reçues ni les exports faits.",
+  retractConfirm: "Retirer définitivement",
   waitingForText: "en attente du texte",
   pluginOpenLink: "Ouvrir un lien",
   pluginLinkTitle: "Ouvrir le lien d'un document",

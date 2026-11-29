@@ -38,6 +38,9 @@ export interface RemotePresence {
   color: string;
   anchor: number | undefined;
   head: number | undefined;
+  /** When what it shows last changed (R-P7), by this page's clock: the
+   * reception of that state (ADR-0072 EC2). */
+  shownAt: number;
   /** Its signature and public key, unchecked (ID-7, ID-11). */
   sig?: Uint8Array;
   pk?: Uint8Array;
@@ -71,6 +74,8 @@ interface Held {
   seq: number;
   state: Wire["state"];
   receivedAt: number;
+  /** The reception of the state that changed what it shows (R-P7). */
+  shownAt: number;
 }
 
 /** The page's presence (ADR-0025, format of ADR-0026): its own state —
@@ -154,11 +159,14 @@ export class Presence {
     if (!wire || wire.key === this.key) return;
     const known = this.held.get(wire.key);
     if (known && known.seq >= wire.seq) return;
-    if (!known || !sameShown(known.state, wire.state)) this.shownVersion++;
+    const now = Date.now();
+    const changed = !known || !sameShown(known.state, wire.state);
+    if (changed) this.shownVersion++;
     this.held.set(wire.key, {
       seq: wire.seq,
       state: wire.state,
-      receivedAt: Date.now(),
+      receivedAt: now,
+      shownAt: changed ? now : known.shownAt,
     });
     this.notify();
     this.schedule();
@@ -197,7 +205,7 @@ export class Presence {
       }
     };
     const others: RemotePresence[] = [];
-    for (const [key, { seq, state }] of this.held) {
+    for (const [key, { seq, state, shownAt }] of this.held) {
       if (!state) continue; // gone
       others.push({
         key,
@@ -206,6 +214,7 @@ export class Presence {
         color: state.color,
         anchor: resolve(state.anchor),
         head: resolve(state.head),
+        shownAt,
         ...(state.sig && { sig: state.sig }),
         ...(state.pk && { pk: state.pk }),
       });
