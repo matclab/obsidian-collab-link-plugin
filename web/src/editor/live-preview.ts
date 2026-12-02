@@ -12,10 +12,12 @@ import { t } from "../i18n/index.js";
 import { count, span } from "../perf/index.js";
 import {
   type CalloutFamily,
+  type ImageSize,
   attachmentOf,
   decodedEntity,
   defaultCalloutTitle,
   highlightColor,
+  imageSize,
   isEmbeddedRaster,
   loadableImageSource,
   readWikilink,
@@ -36,6 +38,12 @@ import {
   attachedImagesFacet,
 } from "./live-widgets.js";
 import { remoteImageGrants } from "./remote-image-grants.js";
+import {
+  type TaskBoxProposal,
+  type TaskBoxProposals,
+  taskBoxActions,
+  taskBoxProposals,
+} from "./task-boxes.js";
 
 /** What live formatting does to a range: hides
  * markup, replaces it with a widget (a list's dot, a task's box), marks
@@ -62,14 +70,18 @@ export interface LiveSpec {
   family?: CalloutFamily;
   /** A formula shown on its own (`$$`). */
   display?: boolean;
-  /** An image's text. */
+  /** An image's text, without its size. */
   alt?: string;
+  /** An image's size, written in its text (ADR-0078). */
+  size?: ImageSize;
   /** A remote image, granted (ADR-0055 §6). */
   remote?: boolean;
   /** A line's inline style (a list item's depth). */
   style?: string;
   /** A task's box. */
   checked?: boolean;
+  /** A task's box: the open proposal to tick or untick it (ADR-0079). */
+  proposed?: TaskBoxProposal;
   /** For a screen reader, what the hidden markup said: a
    * heading's role and level, a quote's, a link's. */
   attributes?: Record<string, string>;
@@ -93,6 +105,8 @@ export function livePreview(
   /** The reader's grants of remote images (ADR-0055 §6); default: none,
    * and no case. */
   images?: ImageGrants,
+  /** The open proposals on the boxes (ADR-0079 PC3). */
+  proposals?: TaskBoxProposals,
 ): LiveSpec[] {
   count("live.build");
   const { specs, nodes } = liveSpecs(
@@ -102,6 +116,7 @@ export function livePreview(
     visibleRanges,
     reveal,
     images,
+    proposals,
   );
   count("live.node", nodes);
   return specs;
@@ -167,6 +182,7 @@ function liveSpecs(
   visibleRanges: readonly { from: number; to: number }[],
   reveal: readonly Reveal[] = [],
   images?: ImageGrants,
+  proposals?: TaskBoxProposals,
 ): { specs: LiveSpec[]; nodes: number } {
   let nodes = 0;
   const always = reveal.filter((range) => range.kind === "active");
@@ -321,6 +337,7 @@ function liveSpecs(
             to: spaceAfter(node.to),
             widget: "task",
             checked: doc.sliceString(node.from + 1, node.from + 2) !== " ",
+            ...withProposal(proposals?.(node.from)),
           });
         }
         return false;
@@ -496,7 +513,8 @@ function liveSpecs(
     }
     if (revealed(node)) return;
     const src = doc.sliceString(url.from, url.to).replace(/^<(.*)>$/, "$1");
-    const alt = doc.sliceString(open.to, close.from);
+    // Its size out of its text, its suffix hidden as markup (ADR-0078).
+    const { alt, size } = imageSize(doc.sliceString(open.to, close.from));
     const remote = images && !multiline(node) ? loadableImageSource(src) : null;
     const attached = attachmentOf(src);
     if (attached !== null && !multiline(node)) {
@@ -509,6 +527,7 @@ function liveSpecs(
         widget: "attached-image",
         source: attached,
         alt,
+        ...(size && { size }),
       });
     } else if (isEmbeddedRaster(src) && !multiline(node)) {
       add({
@@ -518,6 +537,7 @@ function liveSpecs(
         widget: "image",
         source: src,
         alt,
+        ...(size && { size }),
       });
     } else if (remote !== null && images?.granted(remote)) {
       add({
@@ -527,17 +547,22 @@ function liveSpecs(
         widget: "image",
         source: remote,
         alt,
+        ...(size && { size }),
         remote: true,
       });
     } else if (alt.trim() !== "") {
       hide(open.from, open.to);
-      hide(close.from, node.to);
+      hide(open.to + alt.length, node.to);
       add({
         kind: "mark",
         from: open.to,
-        to: close.from,
+        to: open.to + alt.length,
         className: "cm-live-link",
       });
+      // Its text formatted, as a link's: the preview shows it as text.
+      for (let child = node.firstChild; child; child = child.nextSibling)
+        if (child.from >= open.to && child.to <= open.to + alt.length)
+          walk(child);
     }
     // Not granted: its domain and a button after it, as in the preview
     // (ADR-0055 §3, §6); failed, its link alone (§8).
@@ -868,12 +893,19 @@ function order(spec: LiveSpec): number {
   return spec.kind === "line" ? 0 : spec.kind === "mark" ? 2 : 1;
 }
 
+const withProposal = (proposed: TaskBoxProposal | undefined) =>
+  proposed ? { proposed } : {};
+
 const hidden = Decoration.replace({});
 const bullet = Decoration.replace({ widget: new BulletWidget() });
-const boxes = [false, true].map((checked) =>
-  Decoration.replace({ widget: new TaskWidget(checked) }),
+// By state, and whether its editor may neither write nor propose.
+const boxes = [false, true].map((locked) =>
+  [false, true].map((checked) =>
+    Decoration.replace({ widget: new TaskWidget(checked, undefined, locked) }),
+  ),
 );
-const taskBox = (checked: boolean) => boxes[checked ? 1 : 0] as Decoration;
+const taskBox = (checked: boolean, locked: boolean) =>
+  boxes[locked ? 1 : 0]?.[checked ? 1 : 0] as Decoration;
 
 /** What the formatted text asks of the reader's grants (ADR-0055 §6). */
 export interface ImageGrants {
@@ -885,6 +917,8 @@ function widgetOf(
   spec: LiveSpec,
   images?: Pick<RemoteImages, "grantImage" | "markFailed">,
   attached?: AttachedImages,
+  /** A box no click changes: its editor may neither write nor propose. */
+  locked = false,
 ): Decoration {
   switch (spec.widget) {
     case "image-case":
@@ -895,7 +929,15 @@ function widgetOf(
         side: 1,
       });
     case "task":
-      return taskBox(spec.checked ?? false);
+      return spec.proposed
+        ? Decoration.replace({
+            widget: new TaskWidget(
+              spec.checked ?? false,
+              spec.proposed,
+              locked,
+            ),
+          })
+        : taskBox(spec.checked ?? false, locked);
     case "math":
       return Decoration.replace({
         widget: new MathWidget(spec.source ?? "", spec.display ?? false),
@@ -906,6 +948,7 @@ function widgetOf(
           spec.source ?? "",
           spec.alt ?? "",
           spec.remote ? (src) => images?.markFailed(src) : undefined,
+          spec.size,
         ),
       });
     case "attached-image":
@@ -914,6 +957,7 @@ function widgetOf(
           spec.source ?? "",
           spec.alt ?? "",
           attached,
+          spec.size,
         ),
       });
     case "entity":
@@ -938,6 +982,8 @@ function decorate(view: EditorView): DecorationSet {
   const selection = view.hasFocus ? view.state.selection.ranges : [];
   const images = remoteImageGrants(view.state)?.images;
   const attached = view.state.facet(attachedImagesFacet);
+  const locked =
+    view.state.readOnly && view.state.facet(taskBoxActions) === undefined;
   // Measured with `?perf`: `oc:live`.
   const specs = span("live", () =>
     livePreview(
@@ -949,6 +995,7 @@ function decorate(view: EditorView): DecorationSet {
         revealsBetween(view.state.facet(liveReveal), range.from, range.to),
       ),
       images,
+      view.state.facet(taskBoxProposals),
     ),
   );
   return Decoration.set(
@@ -957,7 +1004,10 @@ function decorate(view: EditorView): DecorationSet {
         case "hide":
           return hidden.range(spec.from, spec.to);
         case "widget":
-          return widgetOf(spec, images, attached).range(spec.from, spec.to);
+          return widgetOf(spec, images, attached, locked).range(
+            spec.from,
+            spec.to,
+          );
         case "line":
           return Decoration.line({
             class: spec.className ?? "",
@@ -1000,6 +1050,11 @@ export const livePreviewPlugin = ViewPlugin.fromClass(
         update.focusChanged ||
         update.startState.facet(liveReveal) !==
           update.state.facet(liveReveal) ||
+        update.startState.facet(taskBoxProposals) !==
+          update.state.facet(taskBoxProposals) ||
+        update.startState.facet(taskBoxActions) !==
+          update.state.facet(taskBoxActions) ||
+        update.startState.readOnly !== update.state.readOnly ||
         syntaxTree(update.startState) !== syntaxTree(update.state) ||
         remoteImageGrants(update.startState) !==
           remoteImageGrants(update.state) ||
@@ -1166,9 +1221,9 @@ export const livePreviewTheme = EditorView.theme({
     border: "1px solid var(--rule)",
     padding: "0.2rem 0.5rem",
   },
+  // Its frame and tick: page.css (phase 50, decision 3).
   ".cm-live-task": {
     margin: "0 0.3em 0 0",
     verticalAlign: "middle",
-    accentColor: "var(--pencil)",
   },
 });

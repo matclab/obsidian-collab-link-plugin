@@ -25,6 +25,7 @@ export {
   renderMarkdown,
   renderMarkdownBlocks,
 } from "./render.js";
+export { type ImageSize, imageSize } from "./image-size.js";
 export { loadableImageSource } from "./remote-image.js";
 export {
   type RenderedHtml,

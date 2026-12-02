@@ -19,6 +19,7 @@ import {
   calloutHeader,
   defaultCalloutTitle,
 } from "./callout.js";
+import { type ImageSize, imageSize } from "./image-size.js";
 import { loadableImageSource } from "./remote-image.js";
 import { type RenderedHtml, markdownItHtml } from "./trusted-html.js";
 import { type Wikilink, readWikilink } from "./wikilink.js";
@@ -520,6 +521,14 @@ type BlockRule = (
   silent: boolean,
 ) => boolean;
 
+/** An image's size as attributes (ADR-0078 TI2): numbers only. */
+function sizeAttributes(size: ImageSize | undefined, prefix = ""): string {
+  if (!size) return "";
+  const height =
+    size.height === undefined ? "" : ` ${prefix}height="${size.height}"`;
+  return ` ${prefix}width="${size.width}"${height}`;
+}
+
 const imagesAsLinks: PluginSimple = (md) => {
   // A definition's lines, by its address (ADR-0055 §12): an image by
   // reference is written there too. markdown-it keeps its address only.
@@ -574,15 +583,18 @@ const imagesAsLinks: PluginSimple = (md) => {
   md.renderer.rules.image = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
     const src = String(token?.attrGet("src") ?? "");
-    const alt = self.renderInlineAsText(token?.children ?? [], options, env);
+    // Its size out of its text (ADR-0078 TI2).
+    const { alt, size } = imageSize(
+      self.renderInlineAsText(token?.children ?? [], options, env),
+    );
     if (EMBEDDED_RASTER.test(src)) {
-      return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}">`;
+      return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"${sizeAttributes(size)}>`;
     }
     const attached = attachmentOf(src);
     if (attached !== null) {
       // Its text until the view fills it (ADR-0057 §8); an identifier not
       // of W-53 cites nothing, and the view says so (D-40).
-      return `<span class="attached-image" data-attachment="${attached}"><span class="attached-image-text">${escapeHtml(alt)}</span></span>`;
+      return `<span class="attached-image" data-attachment="${attached}"${sizeAttributes(size, "data-")}><span class="attached-image-text">${escapeHtml(alt)}</span></span>`;
     }
     const target = LEAVES.test(src) ? LEAVES_DOCUMENT : "";
     const link = `<a class="remote-image" href="${escapeHtml(src)}"${target}>${escapeHtml(alt || src)}</a>`;
@@ -598,7 +610,7 @@ const imagesAsLinks: PluginSimple = (md) => {
       )
     ) {
       // Its domain under it, filled by the view (§13).
-      return `<span class="remote-image-shown"><img src="${escapeHtml(loadable)}" alt="${escapeHtml(alt)}" referrerpolicy="no-referrer"></span>`;
+      return `<span class="remote-image-shown"><img src="${escapeHtml(loadable)}" alt="${escapeHtml(alt)}"${sizeAttributes(size)} referrerpolicy="no-referrer"></span>`;
     }
     return `<span class="remote-image-case" data-image-source="${escapeHtml(loadable)}">${link}</span>`;
   };

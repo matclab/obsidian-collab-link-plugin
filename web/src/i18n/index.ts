@@ -68,6 +68,34 @@ export function formatShortDate(ms: number): string {
 }
 const shortDates = new Map<string, Intl.DateTimeFormat>();
 
+/** A day and a time, without the year: a folded card's latest activity
+ * (phase 50, decision 2), short enough for a narrow margin: the day and
+ * month in the language's order, then the time on 24 hours, no comma
+ * (« 12/01 20:06 »). Not « today »: the card is drawn again on a change,
+ * not as days go. */
+export function formatDayTime(ms: number): string {
+  let format = dayTimes.get(language);
+  if (!format) {
+    format = {
+      day: new Intl.DateTimeFormat(language, {
+        day: "2-digit",
+        month: "2-digit",
+      }),
+      time: new Intl.DateTimeFormat(language, {
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }),
+    };
+    dayTimes.set(language, format);
+  }
+  return `${format.day.format(ms)} ${format.time.format(ms)}`;
+}
+const dayTimes = new Map<
+  string,
+  { day: Intl.DateTimeFormat; time: Intl.DateTimeFormat }
+>();
+
 /** For the pseudo-language test only: shows `next` as is. */
 export function useDictionary(next: Dictionary): void {
   dictionary = next;

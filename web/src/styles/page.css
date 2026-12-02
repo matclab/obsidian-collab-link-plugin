@@ -1267,14 +1267,84 @@
 /* Read only, not greyed out (render.ts): no click ticks it. */
 :where(.document-view) li.task-list-item input[aria-disabled="true"] {
   pointer-events: none;
-  accent-color: var(--pencil);
+}
+/* A task's box, the preview's and the editor's, drawn rather than the
+   browser's (phase 50, decision 3): a thin frame, its tick drawn in it.
+   Still an input: its name, its state, its focus. */
+:where(.document-view) :is(.preview li.task-list-item input, .cm-live-task) {
+  appearance: none;
+  position: relative;
+  box-sizing: border-box;
+  /* Its em, the text's: an input's own font is the browser's. */
+  font: inherit;
+  width: 0.85em;
+  height: 0.85em;
+  padding: 0;
+  border: 1px solid var(--muted);
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+:where(.document-view)
+  :is(.preview li.task-list-item input, .cm-live-task):checked {
+  border-color: var(--pencil);
+}
+:where(.document-view)
+  :is(.preview li.task-list-item input, .cm-live-task):is(
+    :checked,
+    [data-proposal="tick"]
+  )::after {
+  content: "";
+  position: absolute;
+  left: 0.25em;
+  top: 0.03em;
+  width: 0.2em;
+  height: 0.4em;
+  border: solid var(--pencil);
+  border-width: 0 0.11em 0.11em 0;
+  transform: rotate(45deg);
+}
+:where(.document-view)
+  :is(.preview li.task-list-item input, .cm-live-task):focus-visible {
+  outline: 2px solid var(--pencil);
+  outline-offset: 1px;
+}
+:where(.document-view) .cm-live-task[aria-disabled="true"] {
+  cursor: default;
+}
+/* A proposal to tick or untick it (ADR-0079 PC3): its frame dashed, in
+   the suggestion's colour; the tick proposed, or the one it would take
+   away, faint. As specific as the box's own rules (`:is` takes its most
+   specific selector). */
+:where(.document-view)
+  :is(.preview li.task-list-item input, .cm-live-task)[data-proposal] {
+  border: 1px dashed var(--pencil);
+}
+:where(.document-view)
+  :is(.preview li.task-list-item input, .cm-live-task)[data-proposal]::after {
+  opacity: 0.45;
+}
+:where(.document-view)
+  :is(
+    .preview li.task-list-item input,
+    .cm-live-task
+  )[data-proposal="untick"]::before {
+  content: "";
+  position: absolute;
+  left: -0.15em;
+  right: -0.15em;
+  top: 50%;
+  border-top: 0.09em solid var(--pencil);
+  transform: rotate(-45deg);
+}
+:where(.document-view) .cm-live-task.cm-annotation-active {
+  outline: 2px solid var(--pencil);
+  outline-offset: 1px;
 }
 /* The box is the item's marker, floated like the others. */
 :where(.document-view) .preview li.task-list-item input {
   float: left;
-  width: 1em;
-  height: 1em;
-  margin: 0.35em 0 0 -1.6em;
+  margin: 0.45em 0 0 -1.6em;
 }
 /* A numbered task keeps its number as its marker, its box starting its
    text, as in the editor: floated, the box would cover the number. */
@@ -1285,6 +1355,11 @@
 }
 :where(.document-view) .preview img {
   max-width: 100%;
+}
+/* Its width and height written (ADR-0078 TI2): its proportions kept when
+   the text is narrower. */
+:where(.document-view) :is(.preview img, .cm-live-image)[width][height] {
+  object-fit: contain;
 }
 :where(.document-view) .preview .remote-image::before {
   content: "🖼 ";

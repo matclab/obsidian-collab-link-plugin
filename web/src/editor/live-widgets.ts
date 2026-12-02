@@ -5,6 +5,7 @@ import { t } from "../i18n/index.js";
 import { count } from "../perf/index.js";
 import {
   type CalloutFamily,
+  type ImageSize,
   type RenderedHtml,
   calloutIcon,
   katexHtml,
@@ -19,6 +20,11 @@ import {
   type KatexModule,
   loadKatex,
 } from "../view-model/katex.js";
+import {
+  type TaskBoxProposal,
+  taskBoxActions,
+  taskBoxProposals,
+} from "./task-boxes.js";
 
 /** Where the editor's formulas get KaTeX: the page's loader (ADR-0021 §6),
  * or a test's. */
@@ -111,6 +117,19 @@ export class MathWidget extends WidgetType {
   }
 }
 
+function sameSize(x: ImageSize | undefined, y: ImageSize | undefined) {
+  return x?.width === y?.width && x?.height === y?.height;
+}
+
+/** An image's size, as the preview's (ADR-0078 TI2). */
+function setSize(image: HTMLImageElement, size: ImageSize | undefined): void {
+  if (!size) return;
+  image.setAttribute("width", String(size.width));
+  if (size.height !== undefined) {
+    image.setAttribute("height", String(size.height));
+  }
+}
+
 /** An embedded raster image (ADR-0021 §5: never a remote one). */
 export class ImageWidget extends WidgetType {
   constructor(
@@ -118,6 +137,8 @@ export class ImageWidget extends WidgetType {
     readonly alt: string,
     /** A remote image (ADR-0055 §8, §13): told if it fails to load. */
     readonly failed?: (src: string) => void,
+    /** Its size, written in its text (ADR-0078). */
+    readonly size?: ImageSize,
   ) {
     super();
   }
@@ -125,13 +146,15 @@ export class ImageWidget extends WidgetType {
     return (
       other.src === this.src &&
       other.alt === this.alt &&
-      !other.failed === !this.failed
+      !other.failed === !this.failed &&
+      sameSize(other.size, this.size)
     );
   }
   override toDOM(): HTMLElement {
     const image = document.createElement("img");
     image.className = "cm-live-image";
     image.alt = this.alt;
+    setSize(image, this.size);
     if (!this.failed) {
       image.src = this.src;
       return image;
@@ -183,6 +206,8 @@ export class AttachedImageWidget extends WidgetType {
     readonly id: string,
     readonly alt: string,
     readonly images: AttachedImages | undefined,
+    /** Its size, written in its text (ADR-0078). */
+    readonly size?: ImageSize,
   ) {
     super();
   }
@@ -190,7 +215,8 @@ export class AttachedImageWidget extends WidgetType {
     return (
       other.id === this.id &&
       other.alt === this.alt &&
-      other.images === this.images
+      other.images === this.images &&
+      sameSize(other.size, this.size)
     );
   }
   override toDOM(): HTMLElement {
@@ -203,6 +229,7 @@ export class AttachedImageWidget extends WidgetType {
         const image = document.createElement("img");
         image.className = "cm-live-image";
         image.alt = this.alt;
+        setSize(image, this.size);
         image.src = state.url;
         box.replaceChildren(image);
         return true;
@@ -331,16 +358,29 @@ export class CalloutHeaderWidget extends WidgetType {
 }
 
 /** A task's box: an editor ticks it with a click,
- * an edit of `[ ]` into `[x]` like any other, undoable; for a link that may
- * not write, it is read only. It takes its events from the editor: a click
- * would otherwise place the caret on its line, which shows the source and
- * takes the box away before the click ends. */
+ * an edit of `[ ]` into `[x]` like any other, undoable; who suggests
+ * proposes the other state, and a box with an open proposal draws it
+ * (ADR-0079 PC2 to PC4); for a reader, it is read only. It takes its
+ * events from the editor: a click would otherwise place the caret on its
+ * line, which shows the source and takes the box away before the click
+ * ends. */
 export class TaskWidget extends WidgetType {
-  constructor(readonly checked: boolean) {
+  constructor(
+    readonly checked: boolean,
+    readonly proposed?: TaskBoxProposal,
+    /** No click changes it: its editor may neither write nor propose. */
+    readonly locked = false,
+  ) {
     super();
   }
   override eq(other: TaskWidget): boolean {
-    return other.checked === this.checked;
+    return (
+      other.checked === this.checked &&
+      other.locked === this.locked &&
+      other.proposed?.id === this.proposed?.id &&
+      other.proposed?.tick === this.proposed?.tick &&
+      other.proposed?.active === this.proposed?.active
+    );
   }
   override toDOM(view: EditorView): HTMLElement {
     // The item's marker, the width its text hangs from.
@@ -350,15 +390,21 @@ export class TaskWidget extends WidgetType {
     box.type = "checkbox";
     box.className = "cm-live-task";
     box.checked = this.checked;
+    if (this.proposed) {
+      box.dataset.proposal = this.proposed.tick ? "tick" : "untick";
+      box.dataset.ann = this.proposed.id;
+      if (this.proposed.active) box.classList.add("cm-annotation-active");
+      box.title = this.proposed.tick ? t().verbTick : t().verbUntick;
+    }
     // Not `disabled`: greyed out, an unticked box is almost unseen (in
-    // Review); a click is refused below, by `toggleTask`.
-    if (view.state.readOnly) box.setAttribute("aria-disabled", "true");
+    // Review); a click is refused below, by `clickTask`.
+    if (this.locked) box.setAttribute("aria-disabled", "true");
     box.setAttribute("aria-label", t().task);
     box.addEventListener("mousedown", (event) => event.preventDefault());
     box.addEventListener("click", (event) => {
       // The text decides: the box is drawn again from it.
       event.preventDefault();
-      toggleTask(view, view.posAtDOM(marker));
+      clickTask(view, view.posAtDOM(marker));
     });
     marker.append(box);
     return marker;
@@ -366,6 +412,28 @@ export class TaskWidget extends WidgetType {
   override ignoreEvent(): boolean {
     return true;
   }
+}
+
+/** A click on the box whose marker is at `pos`, read as things are now,
+ * not as the box was drawn (ADR-0079, Entrelacements): on an open
+ * proposal, an editor who writes accepts it, who suggests makes its card
+ * active; without one, who suggests proposes, an editor ticks. */
+export function clickTask(view: EditorView, pos: number): void {
+  const actions = view.state.facet(taskBoxActions);
+  const proposal = view.state.facet(taskBoxProposals)(pos);
+  const suggesting = actions?.suggesting() ?? false;
+  if (proposal && actions) {
+    if (!suggesting && !view.state.readOnly) actions.accept(proposal.id);
+    else actions.activate(proposal.id);
+    return;
+  }
+  if (suggesting) {
+    if (/^\[[ xX]\]$/.test(view.state.doc.sliceString(pos, pos + 3))) {
+      actions?.propose(pos);
+    }
+    return;
+  }
+  toggleTask(view, pos);
 }
 
 /** Ticks or unticks the task marker at `pos`; nothing when the editor may

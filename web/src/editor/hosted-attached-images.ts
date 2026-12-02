@@ -11,7 +11,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
-import { attachmentOf } from "../render/index.js";
+import { attachmentOf, imageSize } from "../render/index.js";
 import { AttachedImageWidget, attachedImagesFacet } from "./live-widgets.js";
 
 const IMAGE = /!\[([^\]\n]*)\]\((attachment:[^)\s]*)\)/g;
@@ -36,11 +36,13 @@ function decorate(view: EditorView): DecorationSet {
           const id = attachmentOf(found[2] ?? "");
           if (id === null) continue;
           const start = line.from + (found.index ?? 0);
+          // Its size out of its text, as the page's (ADR-0078).
+          const { alt, size } = imageSize(found[1] ?? "");
           builder.add(
             start,
             start + found[0].length,
             Decoration.replace({
-              widget: new AttachedImageWidget(id, found[1] ?? "", images),
+              widget: new AttachedImageWidget(id, alt, images, size),
             }),
           );
         }

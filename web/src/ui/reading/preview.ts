@@ -230,6 +230,10 @@ function fillAttached(slot: HTMLElement, images: AttachedImages): boolean {
   if (state.kind === "shown") {
     const image = document.createElement("img");
     image.alt = text?.textContent ?? "";
+    // Its size, from its text (ADR-0078 TI2): render.ts wrote numbers.
+    const { width, height } = slot.dataset;
+    if (width !== undefined) image.setAttribute("width", width);
+    if (height !== undefined) image.setAttribute("height", height);
     image.src = state.url;
     slot.replaceChildren(image);
     return true;

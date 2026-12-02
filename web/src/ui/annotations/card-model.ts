@@ -11,8 +11,9 @@ import {
   type Verdict,
   replyKey,
 } from "../../../lib/src/index.js";
-import { formatShortDate, t } from "../../i18n/index.js";
+import { formatDayTime, formatShortDate, t } from "../../i18n/index.js";
 import type { Tier } from "../../view-model/awaiting-tiers.js";
+import { taskProposal, taskText } from "../../view-model/task-suggestion.js";
 
 type Action = "accept" | "reject" | "resolve";
 
@@ -29,6 +30,9 @@ export interface CardModel {
   verb: string;
   /** Its creation date, written out as a reply's (ADR-0035). */
   when: string;
+  /** Its latest activity, its own date or a reply's, without the year:
+   * the folded card's (phase 50, decision 2). */
+  latest: string;
   /** The text under its range; none for a closed annotation, an
    * unresolvable anchor, or one whose text is deleted. */
   excerpt: string | undefined;
@@ -49,6 +53,9 @@ export interface CardModel {
   seeText: boolean;
   /** A pending suggestion's proposed text, or why it can't be shown. */
   proposal: { kind: "text" | "waiting" | "invalid"; text: string } | undefined;
+  /** A proposal to tick or untick a task's box (ADR-0079 PC5): its
+   * excerpt is then the task's text. */
+  task?: { tick: boolean };
   body: string | undefined;
   note: string | undefined;
   /** Machine-readable, for the tests and the simulation: `open`,
@@ -250,6 +257,12 @@ export function cardModel(
         : preview?.kind === "invalid"
           ? { kind: "invalid" as const, text: t().proposalInvalid }
           : undefined;
+  // A proposal to tick a box: said so, with its task's text (PC5).
+  const task = taskProposal(
+    text,
+    annotation,
+    preview?.kind === "valid" ? preview.text : undefined,
+  );
   const conflicts = view.conflicts.flatMap((pair) =>
     pair.a === annotation.id
       ? [pair.b]
@@ -278,8 +291,9 @@ export function cardModel(
     annotation.type !== "addition" &&
     annotation.range !== null &&
     annotation.range.end <= annotation.range.start;
-  const excerpt =
-    annotation.range && !deleted
+  const excerpt = task
+    ? taskText(text, task.marker)
+    : annotation.range && !deleted
       ? text.slice(annotation.range.start, annotation.range.end)
       : undefined;
   return {
@@ -287,12 +301,24 @@ export function cardModel(
     type: annotation.type,
     author: shownName(annotation.author, signature),
     signature,
-    verb: VERB()[annotation.type],
+    verb: task
+      ? task.tick
+        ? t().verbTick
+        : t().verbUntick
+      : VERB()[annotation.type],
     when: formatShortDate(annotation.createdAt),
+    latest: formatDayTime(
+      Math.max(
+        annotation.createdAt,
+        ...annotation.replies.map((reply) => reply.createdAt),
+      ),
+    ),
     excerpt,
     deleted,
+    // A proposal to tick a box quotes its character, its card the task.
     quote:
       open &&
+      !task &&
       excerpt !== undefined &&
       annotation.quote !== undefined &&
       excerpt !== annotation.quote
@@ -306,6 +332,7 @@ export function cardModel(
       acceptedOther?.(annotation, closedBy.change) === true,
     seeText: !open || deleted,
     proposal,
+    ...(task && { task: { tick: task.tick } }),
     body: annotation.body,
     note: annotation.note,
     state,
@@ -361,6 +388,7 @@ function same(x: CardModel, y: CardModel): boolean {
     verdictKey(x.signature) === verdictKey(y.signature) &&
     x.verb === y.verb &&
     x.when === y.when &&
+    x.latest === y.latest &&
     x.excerpt === y.excerpt &&
     x.deleted === y.deleted &&
     x.quote === y.quote &&
@@ -371,6 +399,7 @@ function same(x: CardModel, y: CardModel): boolean {
       verdictKey(y.decidedBy?.signature ?? UNSIGNED) &&
     x.proposal?.kind === y.proposal?.kind &&
     x.proposal?.text === y.proposal?.text &&
+    x.task?.tick === y.task?.tick &&
     x.body === y.body &&
     x.note === y.note &&
     x.state === y.state &&

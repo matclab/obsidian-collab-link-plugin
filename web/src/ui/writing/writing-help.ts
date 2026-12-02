@@ -174,7 +174,7 @@ export function helpShortcuts(mac: boolean): { keys: string; what: string }[] {
     // In the composer or a reply's field (SelectionToolbar, AnnotationCard).
     { keys: mac ? "⌘↩" : `${t().keyCtrl}+${t().keyEnter}`, what: t().helpSend },
     {
-      keys: mac ? "⇧⌘↑ ↓" : `${t().keyCtrl}+${t().keyShift}+↑ ↓`,
+      keys: mac ? "⇧⌥↑ ↓" : `${t().keyAlt}+${t().keyShift}+↑ ↓`,
       what: t().helpMoveSection,
     },
     // Tab indents (ADR-0054); Escape then Tab, or Ctrl+M, leave it to
@@ -190,10 +190,6 @@ export function helpShortcuts(mac: boolean): { keys: string; what: string }[] {
     {
       keys: mac ? "⌥↑ ↓" : `${t().keyAlt}+↑ ↓`,
       what: t().helpMoveLines,
-    },
-    {
-      keys: mac ? "⇧⌥↑ ↓" : `${t().keyAlt}+${t().keyShift}+↑ ↓`,
-      what: t().helpCopyLines,
     },
     {
       keys: mac ? "⇧⌘K" : `${t().keyCtrl}+${t().keyShift}+K`,

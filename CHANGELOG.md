@@ -1,10 +1,23 @@
 # Changelog
 
-Notable changes to Collab Link, the Obsidian plugin, as its users see them, including what changes in the view it shares with the web page. The whole project's changes: [CHANGELOG.md](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.1/CHANGELOG.md).
+Notable changes to Collab Link, the Obsidian plugin, as its users see them, including what changes in the view it shares with the web page. The whole project's changes: [CHANGELOG.md](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.2/CHANGELOG.md).
 
 Form: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), the project's. Each release on GitHub takes its section as notes.
 
 ## [Unreleased]
+
+## [0.9.2] - 2026-12-01
+
+### Added
+
+- A suggestion that ticks or unticks a task box, made from the web page, says so on its card, with the task's text (ADR-0079).
+- An image takes the size written in its text, as in Obsidian: `![text|300](…)` for its width, `|300x200` for both (ADR-0078).
+- A folded card in the margin shows when its thread last changed: its date, or its latest reply's.
+
+### Changed
+
+- Task boxes are drawn as a thin frame with a tick, closer to the text than the browser's checkboxes.
+- In the page's editor, Alt+Shift+Up and Down move a section; Ctrl/Cmd+Shift+Up and Down select again.
 
 ## [0.9.1] - 2026-11-29
 

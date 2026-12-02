@@ -434,6 +434,9 @@ const section = $derived.by(() => {
   .layout-margin > .open-list > :global(.annotation-item:not(.active) .reply-count) {
     display: block;
   }
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) .card-latest) {
+    display: inline;
+  }
   .layout-margin > .open-list > :global(.annotation-item:not(.active) .card-quote) {
     white-space: nowrap;
     overflow: hidden;

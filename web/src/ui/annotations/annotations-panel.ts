@@ -124,6 +124,9 @@ export interface AnnotationsPanel {
     extra: string,
     note: string,
     at?: number,
+    /** Its range, when not the selection: a proposal to tick a box
+     * (ADR-0079 PC2). */
+    range?: { from: number; to: number },
   ): string | undefined;
   /** Proposes a decision on a suggestion; an error to show, or nothing. */
   decide(id: string, decision: "accept" | "reject"): string | undefined;
@@ -254,8 +257,9 @@ export function createAnnotationsPanel(
     extra: string,
     note: string,
     at?: number,
+    range?: { from: number; to: number },
   ): string | undefined {
-    const { from, to } = editor.view.state.selection.main;
+    const { from, to } = range ?? editor.view.state.selection.main;
     onAction({
       kind: "create",
       type,

@@ -26,6 +26,7 @@ import { hostedAttachedImages } from "../editor/hosted-attached-images.js";
 import { imageInsertion } from "../editor/image-insertion.js";
 import { attachedImagesFacet } from "../editor/live-widgets.js";
 import { attachRemoteImages } from "../editor/remote-image-grants.js";
+import { taskBoxActions } from "../editor/task-boxes.js";
 import { t } from "../i18n/index.js";
 import type { Jumps } from "../navigation/jumps.js";
 import { toBase64 } from "../trace/format.js";
@@ -411,6 +412,34 @@ export function wireClient(options: {
     create: panel.create,
     views,
   });
+  // A task's box (ADR-0079 PC2, PC4): who suggests proposes the other
+  // state, as the selection toolbar suggests; an editor who writes accepts
+  // an open proposal. A reader's box is read only.
+  if (role !== "read") {
+    const { view } = editor;
+    view.dispatch({
+      effects: StateEffect.appendConfig.of(
+        taskBoxActions.of({
+          suggesting: () => role === "suggest" || views.mode() === "review",
+          propose(marker) {
+            const now = view.state.sliceDoc(marker + 1, marker + 2);
+            panel.create(
+              "substitution",
+              now === " " ? "x" : " ",
+              "",
+              undefined,
+              {
+                from: marker + 1,
+                to: marker + 2,
+              },
+            );
+          },
+          accept: (id) => void panel.decide(id, "accept"),
+          activate: (id) => panel.active.set(id, "mark"),
+        }),
+      ),
+    });
+  }
 
   if (recorder) {
     // Edits typed by the user (anything carrying a userEvent: typing,

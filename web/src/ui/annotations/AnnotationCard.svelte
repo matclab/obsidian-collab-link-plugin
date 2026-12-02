@@ -139,10 +139,11 @@ const ICON = { accept: "check", reject: "delete", resolve: "check" } as const;
     </button>
     <SignatureMark verdict={card.signature} name={card.author} onToggle={onResize} />
     <span class="card-when">{card.when}</span>
+    <span class="card-latest" title={t().latestActivity}>{card.latest}</span>
   </div>
   {#if card.excerpt !== undefined || card.proposal}
     <blockquote class="card-quote">
-      {#if card.type === "comment"}
+      {#if card.type === "comment" || card.task}
         {card.excerpt}
       {:else if card.type === "deletion"}
         <del>{card.excerpt}</del>
@@ -481,6 +482,15 @@ const ICON = { accept: "check", reject: "delete", resolve: "check" } as const;
   }
   .card-text :global(a) {
     color: var(--pencil);
+  }
+  /* The latest activity, on a folded card only (phase 50, decision 2). */
+  .card-latest {
+    display: none;
+    margin-left: auto;
+    padding-left: 0.4rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+    white-space: nowrap;
   }
   /* The count stands for the thread on a folded card only. */
   .reply-count {

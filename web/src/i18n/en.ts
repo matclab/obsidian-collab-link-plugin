@@ -524,7 +524,6 @@ export const en = {
   helpLeaveText: "Leave the text by keyboard, to the next field",
   helpTabMode: "Tab: indent, or move to the next field",
   helpMoveLines: "Move the lines up or down",
-  helpCopyLines: "Copy the lines above or below",
   helpDeleteLine: "Delete the line",
   helpSlashMenu: "Insert a construction",
   helpUndo: "Undo",
@@ -714,6 +713,9 @@ export const en = {
   verbAddition: "suggests adding",
   verbDeletion: "suggests deleting",
   verbSubstitution: "suggests replacing",
+  /** A proposal to tick or untick a task's box (ADR-0079 PC5). */
+  verbTick: "suggests ticking",
+  verbUntick: "suggests unticking",
   acceptAction: "Accept",
   rejectAction: "Reject",
   resolveAction: "Resolve",
@@ -785,6 +787,8 @@ export const en = {
   yourReply: "Your reply",
   send: "Send",
   typeReplyFirst: "Write a reply first.",
+  /** A folded card's date (phase 50, decision 2). */
+  latestActivity: "Latest activity",
   replyCount: (n: number) =>
     `${n} ${plural(n, { one: "reply", other: "replies" })}`,
   // What awaits my reply (ADR-0050)

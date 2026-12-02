@@ -15,7 +15,7 @@ Desktop only for now (`isDesktopOnly`); Obsidian 1.11.4 or later.
 
 ## A server first
 
-**The plugin needs an obsidian-collab server**, deployed by you or your organisation: there is no public one. A shared note's document lives there, encrypted, and so does *My documents*. The server is free software, in the same repository as the plugin: one Rust executable that serves the web page and the API and keeps its data in a SQLite file, behind a reverse proxy that terminates TLS, with Docker or systemd — see the **[deployment guide](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.1/deploy/README.md)**. A second executable, optional, the identity gateway, connects it to your organisation's OpenID Connect sign-in, for names shown as verified. Then write the server's address in the plugin's settings.
+**The plugin needs an obsidian-collab server**, deployed by you or your organisation: there is no public one. A shared note's document lives there, encrypted, and so does *My documents*. The server is free software, in the same repository as the plugin: one Rust executable that serves the web page and the API and keeps its data in a SQLite file, behind a reverse proxy that terminates TLS, with Docker or systemd — see the **[deployment guide](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.2/deploy/README.md)**. A second executable, optional, the identity gateway, connects it to your organisation's OpenID Connect sign-in, for names shown as verified. Then write the server's address in the plugin's settings.
 
 ## Network use
 
@@ -26,7 +26,7 @@ The plugin connects only to:
 - **the push service of Obsidian's browser engine**, only if you turn on notifications in the view: the server posts your alerts there, encrypted for your device; the push service never reads them.
 - **other sites' images** that a document's text cites, only where Obsidian itself renders the note (see *Limits*), or once you allow them in the view.
 
-No account is needed (the gateway is optional), no telemetry, no other service. The plugin is a client of the open [protocol](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.1/docs/protocol/README.md), like the web page, built on the same [library](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.1/web/lib/README.md); it shows the page's own view inside Obsidian, where you write in **Obsidian's own editor**.
+No account is needed (the gateway is optional), no telemetry, no other service. The plugin is a client of the open [protocol](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.2/docs/protocol/README.md), like the web page, built on the same [library](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.2/web/lib/README.md); it shows the page's own view inside Obsidian, where you write in **Obsidian's own editor**.
 
 ## Install
 
@@ -49,7 +49,7 @@ Nine commands:
 - **Obsidian preview alongside** — the note's file in Obsidian's own reading view, beside the plugin's: diagrams, `[[links]]` and embeds as Obsidian renders them (the view draws callouts itself, in the theme's colours). It follows the export (a second late) and shows no annotation.
 - **My documents** (also a ribbon icon) — the vault's list of the documents you open or share, as the web page's home keeps it: kept on the server of the settings, encrypted end to end, the same on all your devices — *Add a device* shows a code whose address you paste on the other one, where the list's key goes. An entry opens in its note. With an identity gateway, *Sign in* opens your organisation's sign-in in the system's browser, which comes back to Obsidian (`obsidian://collab-link-auth`); what you write then reads **verified** under your name.
 - **Open a document of My documents** — the list, filtered by title; the one chosen opens in its note.
-- **Move the section up**, **Move the section down** — the heading the caret is under, with everything up to the next heading of its level or above, before the previous section of its level or after the next one, never out of its parent; for an editor. No hotkey by default: choose them in Obsidian's settings (in the page's editor, Ctrl/Cmd+Shift+Up and Down). A move that would change what the text means (a setext heading right after a paragraph, a code block left open) isn't made.
+- **Move the section up**, **Move the section down** — the heading the caret is under, with everything up to the next heading of its level or above, before the previous section of its level or after the next one, never out of its parent; for an editor. No hotkey by default: choose them in Obsidian's settings (in the page's editor, Alt+Shift+Up and Down). A move that would change what the text means (a setext heading right after a paragraph, a code block left open) isn't made.
 - **Back to the previous position**, **Forward to the next position** — where a jump left the view (a link to a heading, a footnote, the outline, ‹ › or F8, a click on someone's dot), as Alt+← and Alt+→ do in the view (⌃- and ⌃⇧- on a Mac). No hotkey by default.
 
 Opening a linked note in any way (file explorer, link, search) opens the plugin's view. One view per document: a second tab leads to the first.

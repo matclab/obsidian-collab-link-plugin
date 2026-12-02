@@ -320,9 +320,10 @@ export function createDocumentEditor(
       extensions: [
         history(),
         keymap.of([
-          // Moving a section.
-          { key: "Mod-Shift-ArrowUp", run: (v) => moveSectionBy(v, "up") },
-          { key: "Mod-Shift-ArrowDown", run: (v) => moveSectionBy(v, "down") },
+          // Moving a section (phase 50, decision 1): in place of
+          // CodeMirror's copy of a line; Mod-Shift stays for selecting.
+          { key: "Alt-Shift-ArrowUp", run: (v) => moveSectionBy(v, "up") },
+          { key: "Alt-Shift-ArrowDown", run: (v) => moveSectionBy(v, "down") },
           // A word processor's: before CodeMirror's,
           // whose Mod-i (selectParentSyntax) italics replaces.
           ...FORMAT_KEYS,

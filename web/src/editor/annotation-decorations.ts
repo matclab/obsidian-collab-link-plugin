@@ -9,7 +9,9 @@ import type { AnnotationIndex, AnnotationsView } from "../../lib/src/index.js";
 import { t } from "../i18n/index.js";
 import { count, span } from "../perf/index.js";
 import type { ActiveAnnotation } from "../view-model/active-annotation.js";
-import { liveReveal, revealSource } from "./live-reveal.js";
+import { taskProposal } from "../view-model/task-suggestion.js";
+import { type Reveal, type RevealSource, liveReveal } from "./live-reveal.js";
+import { type TaskBoxProposal, taskBoxProposals } from "./task-boxes.js";
 
 const ACTIVE = "cm-annotation-active";
 
@@ -110,12 +112,59 @@ class ProposalWidget extends WidgetType {
  * line), or neither. */
 export type LineEdge = (at: number) => "start" | "end" | undefined;
 
+/** The line holding `at`: where it starts, its text. */
+type LineOf = (at: number) => { from: number; text: string };
+
+/** Carried by a proposal to tick a box's decorations (ADR-0079 PC3): its
+ * box draws it, its line is not revealed for it. */
+interface TaskBoxSpec extends TaskBoxProposal {
+  marker: number;
+}
+
+/** What a decoration says of a proposal to tick a box, if it carries
+ * one. */
+function taskBoxSpec(decoration: Decoration): TaskBoxSpec | undefined {
+  return (decoration.spec as { taskBox?: TaskBoxSpec }).taskBox;
+}
+
+/** A proposal to tick a box, if `annotation` is one (PC1), read on its
+ * line. */
+function taskBoxOf(
+  view: AnnotationsView,
+  annotation: AnnotationsView["annotations"][number],
+  range: { start: number; end: number },
+  active: boolean,
+  lineOf: LineOf,
+): TaskBoxSpec | undefined {
+  if (annotation.type !== "substitution" || range.end !== range.start + 1)
+    return undefined;
+  const line = lineOf(range.start);
+  const preview = view.previews.get(annotation.id);
+  const found = taskProposal(
+    line.text,
+    {
+      ...annotation,
+      range: { start: range.start - line.from, end: range.end - line.from },
+    },
+    preview?.kind === "valid" ? preview.text : undefined,
+  );
+  return found
+    ? {
+        id: annotation.id,
+        tick: found.tick,
+        active,
+        marker: line.from + found.marker,
+      }
+    : undefined;
+}
+
 function proposalWidget(
   view: AnnotationsView,
   annotation: AnnotationsView["annotations"][number],
   range: { start: number; end: number },
   active: boolean,
   edge: LineEdge,
+  taskBox?: TaskBoxSpec,
 ): Range<Decoration> | undefined {
   const preview = view.previews.get(annotation.id);
   if (!preview || preview.kind === "present") return undefined;
@@ -157,7 +206,20 @@ function proposalWidget(
       side: side === "start" ? -1 : 1,
     }).range(at);
   }
-  return Decoration.widget({ widget, side: 1 }).range(at);
+  return Decoration.widget({
+    widget,
+    side: 1,
+    ...(taskBox && { taskBox }),
+  }).range(at);
+}
+
+/** `LineOf` over a text. */
+function lineIn(text: string): LineOf {
+  return (at) => {
+    const from = text.lastIndexOf("\n", at - 1) + 1;
+    const end = text.indexOf("\n", at);
+    return { from, text: text.slice(from, end < 0 ? text.length : end) };
+  };
 }
 
 /** `LineEdge` over a text. */
@@ -174,6 +236,7 @@ function buildDecorations(
   view: AnnotationsView,
   activeId: string | undefined,
   edge: LineEdge,
+  lineOf: LineOf,
 ): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   for (const annotation of view.annotations) {
@@ -204,6 +267,7 @@ function buildDecorations(
       );
       continue;
     }
+    const taskBox = taskBoxOf(view, annotation, range, active, lineOf);
     if (range.start < range.end) {
       ranges.push(
         Decoration.mark({
@@ -211,10 +275,18 @@ function buildDecorations(
           ...(annotation.type !== "addition" && { tagName: "del" }),
           class: `${MARK_CLASS_BY_TYPE[annotation.type]}${on}`,
           attributes,
+          ...(taskBox && { taskBox }),
         }).range(range.start, range.end),
       );
     }
-    const proposal = proposalWidget(view, annotation, range, active, edge);
+    const proposal = proposalWidget(
+      view,
+      annotation,
+      range,
+      active,
+      edge,
+      taskBox,
+    );
     if (proposal) ranges.push(proposal);
   }
   // Let CodeMirror sort: a comment widget sits at its range *end*, so no
@@ -243,6 +315,24 @@ function isActive(decoration: Decoration): boolean {
     : spec.widget instanceof ProposalWidget
       ? spec.widget.className.includes(ACTIVE)
       : String(spec.class).includes(ACTIVE);
+}
+
+/** What the annotations keep in sight: each passage, the active one
+ * always; not a proposal to tick a box, which its box shows (ADR-0079
+ * PC3). */
+function annotationReveals(decorations: DecorationSet): RevealSource {
+  return (from, to) => {
+    const found: Reveal[] = [];
+    decorations.between(from, to, (start, end, decoration) => {
+      if (taskBoxSpec(decoration)) return;
+      found.push({
+        from: start,
+        to: end,
+        kind: isActive(decoration) ? "active" : "annotation",
+      });
+    });
+    return found;
+  };
 }
 
 function describe(decorations: DecorationSet): string[] {
@@ -298,6 +388,7 @@ export function describeFreshDecorations(index: AnnotationIndex): string[] {
       index.current(),
       undefined,
       edgeIn(index.contentDoc.getText("content").toString()),
+      lineIn(index.contentDoc.getText("content").toString()),
     ),
   );
 }
@@ -335,16 +426,26 @@ export function attachAnnotationDecorations(
     span("decorations", () =>
       view.dispatch({
         effects: setAnnotationDecorations.of(
-          buildDecorations(current, activeId, (at) => {
-            const { doc } = view.state;
-            if (at > doc.length) return undefined;
-            const line = doc.lineAt(at);
-            return at === line.from
-              ? "start"
-              : at === line.to
-                ? "end"
-                : undefined;
-          }),
+          buildDecorations(
+            current,
+            activeId,
+            (at) => {
+              const { doc } = view.state;
+              if (at > doc.length) return undefined;
+              const line = doc.lineAt(at);
+              return at === line.from
+                ? "start"
+                : at === line.to
+                  ? "end"
+                  : undefined;
+            },
+            (at) => {
+              const line = view.state.doc.lineAt(
+                Math.min(at, view.state.doc.length),
+              );
+              return { from: line.from, text: line.text };
+            },
+          ),
         ),
       }),
     );
@@ -356,10 +457,22 @@ export function attachAnnotationDecorations(
       // Live formatting keeps each passage in sight, the active one
       // always.
       liveReveal.compute([annotationDecorationsField], (state) =>
-        revealSource(state.field(annotationDecorationsField), (decoration) =>
-          isActive(decoration) ? "active" : "annotation",
-        ),
+        annotationReveals(state.field(annotationDecorationsField)),
       ),
+      // A proposal to tick a box, for its box (ADR-0079 PC3).
+      taskBoxProposals.compute([annotationDecorationsField], (state) => {
+        const set = state.field(annotationDecorationsField);
+        return (marker) => {
+          let found: TaskBoxProposal | undefined;
+          set.between(marker + 1, marker + 2, (from, to, decoration) => {
+            const box = taskBoxSpec(decoration);
+            if (box && from === marker + 1 && to === marker + 2) {
+              found = { id: box.id, tick: box.tick, active: box.active };
+            }
+          });
+          return found;
+        };
+      }),
       // The mark is read at the press, as it was seen: the press moves the
       // caret, which may reveal the line's markup, the text then moving
       // under the pointer and the browser's click lost. Made active at the
