@@ -93,6 +93,8 @@ export class VaultKeyring {
   /** Documents just created by a share: their first view says so to the
    * keyring (KR-24). */
   private readonly justShared = new Set<string>();
+  /** The views told when « Mes documents » changed the list. */
+  private readonly keyringListeners = new Set<() => void>();
   /** The list « Ouvrir un document de Mes documents » shows (tests). */
   suggesting: DocumentsModal | undefined;
 
@@ -200,7 +202,19 @@ export class VaultKeyring {
           .catch(() => undefined)
       : Promise.resolve(undefined);
     void previous.then((session) => session?.close());
+    // The views' associations, judged again once it is open: they read
+    // the session as it is then.
+    void this.session.then(() => {
+      for (const listener of [...this.keyringListeners]) listener();
+    });
     return this.session;
+  }
+
+  /** `listener` told once the session opened again is the vault's (VK4),
+   * until the function returned is called. */
+  onKeyringChanged(listener: () => void): () => void {
+    this.keyringListeners.add(listener);
+    return () => this.keyringListeners.delete(listener);
   }
 
   /** The session now, as it is opened. */
@@ -320,6 +334,7 @@ export class VaultKeyring {
       ...target,
       ...(aside && { asideStore: aside }),
       openHome: () => void this.host.track(this.host.showMyDocuments()),
+      keyringChanges: (listener) => this.onKeyringChanged(listener),
     };
   }
 }

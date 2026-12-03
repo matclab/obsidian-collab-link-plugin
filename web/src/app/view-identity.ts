@@ -56,7 +56,12 @@ export function followViewIdentity(options: {
   root: HTMLElement;
   target: Pick<
     DocumentTarget,
-    "trust" | "association" | "identity" | "apiBase" | "openHome"
+    | "trust"
+    | "association"
+    | "identity"
+    | "apiBase"
+    | "openHome"
+    | "keyringChanges"
   >;
   storage: Storage | undefined;
   own: OwnSignature;
@@ -197,6 +202,13 @@ export function followViewIdentity(options: {
           },
         });
         stops.push(() => line.close());
+        // « Mes documents » opened the identity's list beside the view:
+        // its chip leaves at once, not at the next opening.
+        if (association && target.keyringChanges) {
+          stops.push(
+            target.keyringChanges(() => void association.keyringChanged()),
+          );
+        }
         // The bar's chip, in the click: a recent sign-in, or again.
         identityAction = (action) => {
           if (action === "confirm") account.start({ recent: true });

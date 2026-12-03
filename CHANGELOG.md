@@ -1,10 +1,21 @@
 # Changelog
 
-Notable changes to Collab Link, the Obsidian plugin, as its users see them, including what changes in the view it shares with the web page. The whole project's changes: [CHANGELOG.md](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.2/CHANGELOG.md).
+Notable changes to Collab Link, the Obsidian plugin, as its users see them, including what changes in the view it shares with the web page. The whole project's changes: [CHANGELOG.md](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.3/CHANGELOG.md).
 
 Form: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), the project's. Each release on GitHub takes its section as notes.
 
 ## [Unreleased]
+
+## [0.9.3] - 2026-12-02
+
+### Added
+
+- A ‹ before the document's title leads back to the « My documents » tab.
+
+### Fixed
+
+- When the document's header lacks room, what doesn't fit goes to a second line instead of leaving the view, and the title no longer vanishes.
+- In Obsidian, the « Open your list here » chip leaves an open document as soon as « My documents » opens your list, instead of at the document's next opening.
 
 ## [0.9.2] - 2026-12-01
 

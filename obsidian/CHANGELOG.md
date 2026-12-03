@@ -6,6 +6,17 @@ Form: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions: 
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-02
+
+### Added
+
+- A ‹ before the document's title leads back to the « My documents » tab.
+
+### Fixed
+
+- When the document's header lacks room, what doesn't fit goes to a second line instead of leaving the view, and the title no longer vanishes.
+- In Obsidian, the « Open your list here » chip leaves an open document as soon as « My documents » opens your list, instead of at the document's next opening.
+
 ## [0.9.2] - 2026-12-01
 
 ### Added

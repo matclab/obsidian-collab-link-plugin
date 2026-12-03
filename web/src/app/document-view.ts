@@ -177,6 +177,9 @@ export interface DocumentTarget {
   /** The identity and « Mes documents »: what follows a
    * sign-in here, which what is signed waits for. */
   association?: Promise<DocumentAssociation | undefined>;
+  /** Told when the host's « Mes documents » changed the device's list
+   * beside the view (the plugin's): the association decided again. */
+  keyringChanges?: (listener: () => void) => () => void;
   /** The name of the identity signed in on this browser, if any: the
    * first name chosen, without a question. */
   signedInName?: () => Promise<string | undefined>;

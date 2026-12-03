@@ -78,6 +78,18 @@ export class DocumentAssociation {
     return this.settled();
   }
 
+  /** The device's list changed beside this view — the plugin's « Mes
+   * documents » opened, joined or associated one —: decided again for the
+   * identity signed in, after what runs, and resolves once done. A
+   * sign-in that changes meanwhile wins: `decide` drops a stale identity. */
+  keyringChanged(): Promise<void> {
+    const identity = this.identity;
+    if (identity && !this.closed) {
+      this.pending = this.pending.then(() => this.decide(identity));
+    }
+    return this.settled();
+  }
+
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

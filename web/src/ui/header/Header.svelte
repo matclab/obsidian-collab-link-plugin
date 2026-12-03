@@ -1,4 +1,4 @@
-<!-- The page's header: the document's title (never the tab's,
+<!-- The page's header: the way back to « Mes documents », the document's title (never the tab's,
 decision 5), the role of a link that cannot edit, the modes and who is
 here (mounted by others in their places), where this browser's changes
 are, sharing for an editor, and the document menu. Shows what
@@ -72,7 +72,12 @@ const IDENTITY = {
 </script>
 
 <div class="topbar">
-  <h1 class="doc-title" title={title ?? t().untitled}>{title ?? t().untitled}</h1>
+  {#if onHome}
+    <button class="home-link" aria-label={t().myDocuments} title={t().myDocuments} onclick={onHome}><Icon name="left" /></button>
+  {:else}
+    <a class="home-link" href={homeHref} aria-label={t().myDocuments} title={t().myDocuments}><Icon name="left" /></a>
+  {/if}
+  <h1 class="doc-title" title={title ?? t().untitled}><span class="doc-title-text">{title ?? t().untitled}</span></h1>
   {#if role !== "edit"}<span class="role-badge">{ROLE[role]}</span>{/if}
   <div class="topbar-modes" bind:this={modes}></div>
   <div class="spacer"></div>
@@ -95,17 +100,45 @@ const IDENTITY = {
 </div>
 
 <style>
+  /* What doesn't fit goes to a second line, on the right, never out of
+     the view. */
   .topbar {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: 0.6rem;
     padding: 0.5rem 1rem;
     min-height: 3.25rem;
   }
+  /* Back to the list: an icon, quieter than the title it precedes; its
+     name in its tooltip. */
+  .home-link {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    padding: 0.3rem;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .home-link:hover {
+    color: var(--ink);
+  }
   .doc-title {
     margin: 0;
     font: 600 1rem / 1.3 var(--font-ui);
-    min-width: 0;
+    /* Shrinks to 6 rem before anything goes to a second line; takes the
+     room left before the spacer does, up to its text (22 rem at most,
+     its span's). */
+    flex: 100 1 6rem;
+    min-width: 6rem;
+    max-width: max-content;
+  }
+  .doc-title-text {
+    display: block;
     max-width: 22rem;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -191,6 +224,9 @@ const IDENTITY = {
     }
     .doc-title {
       flex: 1;
+      max-width: none;
+    }
+    .doc-title-text {
       max-width: none;
     }
     .spacer {

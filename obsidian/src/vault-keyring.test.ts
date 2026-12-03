@@ -4,7 +4,9 @@
 // the device's seal key read and each session opened when the test says.
 // Checked at each request: VK1 (one environment per server); at rest, VK2
 // (each session replaced closed once, the last one at unload) and VK3 (the
-// current session is the last server's).
+// current session is the last server's); VK4: a view told that « Mes
+// documents » changed finds the session open then, and is told once more
+// after the last change, at rest.
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -84,6 +86,17 @@ describe("VaultKeyring", () => {
         /** The server the keyring was last built on, and its environment. */
         let built: { server: string; env: Promise<unknown> } | undefined;
         const problems: string[] = [];
+        /** A change not yet told to the views (VK4). */
+        let owed = false;
+        keyring.onKeyringChanged(() => {
+          owed = false;
+          void keyring.current().then((now) => {
+            const session = now as FakeSession | undefined;
+            if (session && session.closes > 0) {
+              problems.push("VK4: told on a closed session");
+            }
+          });
+        });
         const steps = tc.draw(gs.integers({ minValue: 1, maxValue: 14 }));
         for (let i = 0; i < steps; i++) {
           const move = tc.draw(
@@ -102,6 +115,7 @@ describe("VaultKeyring", () => {
               built = { server, env };
             }
           } else if (move === "changed") {
+            owed = true;
             void keyring.reopenSession();
           } else if (pending.length > 0) {
             const at = tc.draw(
@@ -117,6 +131,9 @@ describe("VaultKeyring", () => {
           pending.shift()?.();
           await turn();
         }
+        // VK4: the last change told.
+        expect(owed).toBe(false);
+        expect(problems).toEqual([]);
         const current = (await keyring.current()) as FakeSession | undefined;
         // VK3: the current session is the last server's.
         expect(current?.server).toBe(built?.server);
