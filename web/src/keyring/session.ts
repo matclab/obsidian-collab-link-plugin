@@ -61,8 +61,11 @@ export class KeyringSession {
   private syncing: Promise<KeyringStatus> | undefined;
   private again = false;
   private closed = false;
-  /** What the server brought isn't in the stored copy yet. */
+  /** What the server brought, or a change, isn't in the stored copy yet:
+   * its write failed. */
   private unsaved = false;
+  /** Writes of the copy begun and not ended. */
+  private saving = 0;
   private syncedHere = false;
 
   private constructor(
@@ -205,9 +208,16 @@ export class KeyringSession {
   async change(edit: (doc: LoroDoc) => void): Promise<"saved" | "superseded"> {
     const before = this.doc.oplogVersion();
     edit(this.doc);
-    if (this.doc.oplogVersion().compare(before) === 0) return "saved";
+    if (this.doc.oplogVersion().compare(before) === 0) {
+      // Already in the list in memory, not yet in the stored copy while a
+      // write waits or after one failed: written again, after it.
+      if (this.saving === 0 && !this.unsaved) return "saved";
+      const saved = await this.saveChange();
+      if (saved === "superseded") this.options.onStatus?.("superseded");
+      return saved;
+    }
     this.notify();
-    const saved = await this.save();
+    const saved = await this.saveChange();
     if (saved === "superseded") this.options.onStatus?.("superseded");
     else this.schedule(KEYRING_SYNC_DELAY_MS);
     this.notify();
@@ -285,6 +295,9 @@ export class KeyringSession {
       }
       return overwrite;
     };
+    // What the server brought, told as soon as it is merged: not after
+    // the write back, which may wait or fail.
+    let told = before;
     let outcome: SyncOutcome;
     try {
       outcome = await syncKeyring(
@@ -299,6 +312,10 @@ export class KeyringSession {
               this.options.setTimer(resolve, 100 * 2 ** (round - 1));
             }),
           overwrite: startingOver,
+          merged: () => {
+            told = this.doc.oplogVersion();
+            this.notify();
+          },
         },
       );
     } catch (error) {
@@ -312,7 +329,7 @@ export class KeyringSession {
     }
     // What the server brought is kept here too.
     const brought = this.doc.oplogVersion().compare(before) !== 0;
-    if (brought) this.notify();
+    if (this.doc.oplogVersion().compare(told) !== 0) this.notify();
     if ((brought || this.unsaved) && !this.closed) {
       let saved: "saved" | "superseded";
       try {
@@ -373,6 +390,28 @@ export class KeyringSession {
    * replaced it (a change of key, an association), followed to the list
    * that replaced it, then stored there (RA2). */
   private async save(
+    edit?: (doc: LoroDoc) => void,
+  ): Promise<"saved" | "superseded"> {
+    this.saving += 1;
+    try {
+      return await this.saveOnce(edit);
+    } finally {
+      this.saving -= 1;
+    }
+  }
+
+  /** A change's write: failed, what it held is written by the next
+   * synchronisation, or the next change. */
+  private async saveChange(): Promise<"saved" | "superseded"> {
+    try {
+      return await this.save();
+    } catch (error) {
+      this.unsaved = true;
+      throw error;
+    }
+  }
+
+  private async saveOnce(
     edit?: (doc: LoroDoc) => void,
   ): Promise<"saved" | "superseded"> {
     const ref = this.ref;

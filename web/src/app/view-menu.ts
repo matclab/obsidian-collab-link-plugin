@@ -7,6 +7,9 @@ import { createSigningKey } from "../ui/menu/signing-key.js";
 import { VERSION } from "../version.js";
 import type { OwnSignature } from "../view-model/own-signature.svelte.js";
 
+/** The project's repository, linked beside the version. */
+export const REPOSITORY = "https://gitlab.com/matclab/obsidian-collab-link";
+
 /** The document menu's sections, each filled once its part exists. */
 export interface DocumentMenu {
   files: HTMLElement;
@@ -24,7 +27,7 @@ export interface DocumentMenu {
 /** Builds the document menu in `body`, in this order: files, the writing
  * help, « Mes documents », expiry, identity, notifications, signing key,
  * name, language, and deleting apart, then the software's version
- * (README, "Versions"). Fills the parts it holds: the writing help's
+ * (README, "Versions") and a link to its repository. Fills the parts it holds: the writing help's
  * entry, the signing key, the language. */
 export function createDocumentMenu(
   body: HTMLElement,
@@ -85,7 +88,12 @@ export function createDocumentMenu(
   const danger = section();
   const version = document.createElement("p");
   version.className = "app-version";
-  version.textContent = t().appVersion(VERSION);
+  const repository = document.createElement("a");
+  repository.href = REPOSITORY;
+  repository.target = "_blank";
+  repository.rel = "noopener noreferrer";
+  repository.textContent = t().sourceCode;
+  version.append(`${t().appVersion(VERSION)} · `, repository);
   body.append(version);
   return {
     files,

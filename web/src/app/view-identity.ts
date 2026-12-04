@@ -209,10 +209,13 @@ export function followViewIdentity(options: {
             target.keyringChanges(() => void association.keyringChanged()),
           );
         }
-        // The bar's chip, in the click: a recent sign-in, or again.
+        // The bar's chip, in the click: a recent sign-in, or again — a
+        // sign-in if the token turns out past its deadline (a device that
+        // slept: its timer hasn't run yet).
         identityAction = (action) => {
+          const signedOut = account.state().kind === "signed-out";
           if (action === "confirm") account.start({ recent: true });
-          else if (action === "sign-in") account.start();
+          else if (action === "sign-in" || signedOut) account.start();
           else if (action === "pending") account.cancel();
           else if (action === "new-key") line.newKey();
           else line.retry();

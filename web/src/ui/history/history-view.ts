@@ -20,6 +20,11 @@ import {
 import { formatDate, t } from "../../i18n/index.js";
 import { count } from "../../perf/index.js";
 import type { AttachedImages } from "../../view-model/attached-images.js";
+import {
+  type Recognition,
+  type RecognitionIndex,
+  shownVerdict,
+} from "../../view-model/recognized-keys.js";
 import type { RemoteImages } from "../../view-model/remote-images.js";
 import { shownName } from "../annotations/card-model.js";
 import {
@@ -65,6 +70,8 @@ export function createHistoryView(
     signing?: DocumentSigning;
     /** Whose names are signed, shown with the version chosen. */
     signatures?: SignatureIndex;
+    /** The keys mine and recognized: « n keys » silenced (ADR-0081). */
+    recognition?: RecognitionIndex;
     /** The reader's grants of remote images (ADR-0055 §6): a past
      * version has no caret. */
     images?: RemoteImages;
@@ -80,10 +87,16 @@ export function createHistoryView(
     confirm,
     signing,
     signatures,
+    recognition,
   } = options;
   let destroyed = false;
-  /** The version of the marks last shown. */
+  /** The marks last shown: the verdicts of versions, and what I
+   * recognized. */
   let shownMarks = "";
+  let shownRecognition: Recognition | undefined;
+  const marksChanged = () =>
+    (signatures?.current().version("version") ?? "") !== shownMarks ||
+    recognition?.current() !== shownRecognition;
   const now = options.now ?? Date.now;
   const model = new HistoryModel(contentDoc, annotationsDoc);
   const root = document.createElement("div");
@@ -186,8 +199,10 @@ export function createHistoryView(
     if (!visible) return;
     const entries = model.entries();
     const signed = signatures?.current();
+    const recognized = recognition?.current();
     shownMarks = signed?.version("version") ?? "";
-    view.setRows(entries.map((entry) => row(entry, signed)));
+    shownRecognition = recognized;
+    view.setRows(entries.map((entry) => row(entry, signed, recognized)));
     const chosen = entries.find((candidate) => candidate.key === selected);
     if (!chosen) {
       if (selected !== undefined) {
@@ -269,8 +284,14 @@ export function createHistoryView(
         ...(signatures
           ? [
               signatures.subscribe(() => {
-                const marks = signatures.current().version("version");
-                if (marks !== shownMarks) later();
+                if (marksChanged()) later();
+              }),
+            ]
+          : []),
+        ...(recognition
+          ? [
+              recognition.subscribe(() => {
+                if (marksChanged()) later();
               }),
             ]
           : []),
@@ -304,9 +325,16 @@ function signatureOf(entry: HistoryEntry, signed?: SignatureView): Verdict {
   return signed.of("version", entry.id);
 }
 
-function row(entry: HistoryEntry, signed?: SignatureView): HistoryRow {
+function row(
+  entry: HistoryEntry,
+  signed?: SignatureView,
+  recognized?: Recognition,
+): HistoryRow {
   const { title, detail } = describe(entry);
-  const signature = signatureOf(entry, signed);
+  const verdict = signatureOf(entry, signed);
+  const signature = recognized
+    ? shownVerdict(verdict, entry.author ?? "", recognized)
+    : verdict;
   return {
     key: entry.key,
     kind: entry.kind,
@@ -315,7 +343,7 @@ function row(entry: HistoryEntry, signed?: SignatureView): HistoryRow {
     current: entry.current,
     available: entry.kind === "group" || entry.available,
     signature,
-    signedName: shownName(entry.author ?? "", signature),
+    signedName: shownName(entry.author ?? "", verdict),
   };
 }
 

@@ -615,7 +615,12 @@ export function followHomeAccount(
         void associateOther();
       },
       onConfirmIdentity: () => confirmIdentity(),
-      onRetryIdentity: () => void attest(),
+      // In the click: a sign-in if the token turns out past its deadline
+      // (a device that slept: its timer hasn't run yet).
+      onRetryIdentity: () => {
+        if (signIn?.state().kind === "signed-out") signIn.start();
+        else void attest();
+      },
       onNewSigningKey: () => newSigningKey(),
       onForgetOther: () => void forgetOther(),
       onAccountKey: (text: string) => void useAccountKey(text),

@@ -791,6 +791,11 @@
   color: var(--muted);
   font-size: 0.8em;
 }
+/* Its repository's link: the line's color, underlined. */
+:where(.document-view) .document-dialog .app-version a {
+  color: inherit;
+  text-decoration: underline;
+}
 /* A host's editor's own element, hidden in History (phase 17). */
 :where(.document-view) .view-editor > [hidden] {
   display: none !important;

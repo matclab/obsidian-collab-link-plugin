@@ -124,15 +124,21 @@ export class SignIn {
   state(): AccountState {
     if (this.attempt) return { kind: "pending" };
     const record = this.record;
-    if (record) {
+    // Past the deadline on this device's clock, even before its timer
+    // runs: a timer counts the time awake, and runs late after a sleep
+    // (it forgets the token when it does).
+    const expired =
+      record !== undefined && record.deadline <= this.options.now();
+    if (record && !expired) {
       const { name, email, issuer, sub } = record;
       return { kind: "signed-in", name, email, issuer, sub };
     }
     if (!this.healthy) return { kind: "unavailable" };
+    const reason = expired ? "expired" : this.reason;
     return {
       kind: "signed-out",
       ready: this.next !== undefined,
-      ...(this.reason && { reason: this.reason }),
+      ...(reason && { reason }),
     };
   }
 

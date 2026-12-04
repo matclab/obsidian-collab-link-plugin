@@ -409,6 +409,12 @@ export {
   setKeyringIdentity,
 } from "./keyring/identity.js";
 export { addOwnKey, ownKeys } from "./keyring/own-keys.js";
+export {
+  type RecognizedKey,
+  forgetKey,
+  recognizeKey,
+  recognizedKeys,
+} from "./keyring/known.js";
 export { MAX_BLOB_BYTES as MAX_KEYRING_BYTES } from "./keyring/limits.js";
 // Signing in with a gateway (§6.7): the attempt, its return, the token.
 export {

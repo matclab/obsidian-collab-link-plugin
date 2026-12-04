@@ -396,6 +396,17 @@ const ICON = { accept: "check", reject: "delete", resolve: "check" } as const;
   .card-reply p {
     margin: 0;
   }
+  /* A reply's keys alert: their number beside the key, unframed, as on a
+     folded card (ADR-0080 §2); revoked and late keep their word. */
+  .card-reply .reply-head :global(.signature.keys .signature-alert-word) {
+    display: none;
+  }
+  .card-reply .reply-head :global(.signature.keys .signature-alert-count) {
+    display: inline;
+  }
+  .card-reply .reply-head :global(.signature.keys .signature-mark) {
+    border-color: transparent;
+  }
   .card-when,
   .reply-when {
     color: var(--muted);

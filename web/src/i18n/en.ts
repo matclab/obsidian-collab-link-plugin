@@ -303,6 +303,18 @@ export const en = {
     `The name “${name}” is signed by ${n} keys in this document.`,
   nameKeysExplains:
     "A browser where the My documents list isn't open has its own signing key: someone who writes from two devices may have two. Otherwise, someone else may have taken this name, which isn't verified. If in doubt, ask this person for their signing key's fingerprint: their Document menu shows it.",
+  // ADR-0081: a key recognized for a name.
+  nameKeysAllRecognized: (name: string, n: number) =>
+    `The name “${name}” is signed by ${n} keys, all yours or recognized by you.`,
+  recognizeExplains:
+    "Only recognize a key once you have compared its fingerprint with the person, who finds it in their Document menu: its name then shows without “keys”, in all your documents.",
+  recognizedKey: "recognized",
+  recognize: "I recognize it",
+  recognizeKeyLabel: (short: string, name: string) =>
+    `I recognize it: key ${short}, as ${name}’s`,
+  forget: "No longer recognize it",
+  forgetKeyLabel: (short: string, name: string) =>
+    `No longer recognize it: key ${short}, as ${name}’s`,
   thisKey: "this one",
   yourKey: "yours",
   keySignedIn: (n: number) =>
@@ -656,6 +668,8 @@ export const en = {
   versionsTitle: "Versions",
   // The software's version, at the end of the document menu.
   appVersion: (version: string) => `Collab Link ${version}`,
+  // The link to the repository, beside the version.
+  sourceCode: "Source code",
   // Before a version is chosen: what one may do with it, by role.
   historyGuideEdit:
     "Choose a version: you can read it, compare it with the current text, name it, or put its text back.",

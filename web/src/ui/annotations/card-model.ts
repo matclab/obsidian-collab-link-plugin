@@ -13,6 +13,11 @@ import {
 } from "../../../lib/src/index.js";
 import { formatDayTime, formatShortDate, t } from "../../i18n/index.js";
 import type { Tier } from "../../view-model/awaiting-tiers.js";
+import {
+  type Recognition,
+  type ShownVerdict,
+  shownVerdict,
+} from "../../view-model/recognized-keys.js";
 import { taskProposal, taskText } from "../../view-model/task-suggestion.js";
 
 type Action = "accept" | "reject" | "resolve";
@@ -24,8 +29,9 @@ export interface CardModel {
   type: AnnotationType;
   author: string;
   /** Whether it is signed, and by which key (docs/protocol/06-identity.md,
-   * ID-17). */
-  signature: Verdict;
+   * ID-17); `quiet`, its name's keys all mine or recognized (ADR-0081
+   * CR3). */
+  signature: ShownVerdict;
   /** "commented", "suggests deleting"… */
   verb: string;
   /** Its creation date, written out as a reply's (ADR-0035). */
@@ -44,7 +50,7 @@ export interface CardModel {
   quote: string | undefined;
   /** Who decided a closed one: the author of the decision the journal
    * retains, if it is the one its status says (ADR-0052 §2). */
-  decidedBy: { name: string; signature: Verdict } | undefined;
+  decidedBy: { name: string; signature: ShownVerdict } | undefined;
   /** Accepted with another text than the one it proposed (ADR-0068 DP8,
    * O-46): said on the closed card. */
   otherText: boolean;
@@ -96,7 +102,7 @@ export interface CardReply {
   author: string;
   when: string;
   body: string;
-  signature: Verdict;
+  signature: ShownVerdict;
   /** Mine (ADR-0050 §2). */
   mine: boolean;
   /** Mine, and this link writes: « Retract » (ADR-0067, RT1). */
@@ -138,8 +144,18 @@ export function signedByKey(
   return signed;
 }
 
+/** `verdict` for an object carrying `name`, as its mark shows it with
+ * `recognition` (ADR-0081 CR3); without one, as it is. */
+function shown(
+  verdict: Verdict,
+  name: string,
+  recognition: Recognition | undefined,
+): ShownVerdict {
+  return recognition ? shownVerdict(verdict, name, recognition) : verdict;
+}
+
 /** What a verdict shows: two equal keys, the same mark. */
-export function verdictKey(verdict: Verdict): string {
+export function verdictKey(verdict: ShownVerdict): string {
   if (!verdict.signed) return "";
   const late = verdict.late
     ? `${verdict.late.dated}|${verdict.late.received}`
@@ -147,7 +163,7 @@ export function verdictKey(verdict: Verdict): string {
   // The attestation that names it, a revocation of its key (ID-39), the
   // keys of its name (ID-42).
   const keys = verdict.nameKeys?.map((key) => key.fingerprint).join(",");
-  return `${verdict.short}|${verdict.twoKeys}|${late}|${verdict.attested?.id ?? ""}|${verdict.revokedAt ?? ""}|${keys ?? ""}`;
+  return `${verdict.short}|${verdict.twoKeys}|${verdict.quiet ?? false}|${late}|${verdict.attested?.id ?? ""}|${verdict.revokedAt ?? ""}|${keys ?? ""}`;
 }
 
 const VERB = (): Record<AnnotationType, string> => ({
@@ -195,6 +211,7 @@ export function decidedBy(
   annotation: Annotation,
   decision: ConfirmedProposal | undefined,
   signatures?: SignatureView,
+  recognition?: Recognition,
 ): CardModel["decidedBy"] {
   if (
     annotation.status === "open" ||
@@ -204,7 +221,10 @@ export function decidedBy(
     return undefined;
   }
   const signature = signatures?.of("decision", decision.proposalId) ?? UNSIGNED;
-  return { name: shownName(decision.author, signature), signature };
+  return {
+    name: shownName(decision.author, signature),
+    signature: shown(signature, decision.author, recognition),
+  };
 }
 
 export function cardModel(
@@ -222,6 +242,8 @@ export function cardModel(
   /** Whether `accepted`, the winning change, inserts another text than
    * the annotation proposed (`AcceptedTexts`); none: never said. */
   acceptedOther?: (annotation: Annotation, accepted: Uint8Array) => boolean,
+  /** The keys mine and recognized; none: « n keys » as the verdicts say. */
+  recognition?: Recognition,
 ): CardModel {
   const writes = role !== "read";
   const outcome: Outcome | undefined = decisions.outcome(annotation.id);
@@ -300,7 +322,7 @@ export function cardModel(
     id: annotation.id,
     type: annotation.type,
     author: shownName(annotation.author, signature),
-    signature,
+    signature: shown(signature, annotation.author, recognition),
     verb: task
       ? task.tick
         ? t().verbTick
@@ -324,7 +346,7 @@ export function cardModel(
       excerpt !== annotation.quote
         ? annotation.quote
         : undefined,
-    decidedBy: decidedBy(annotation, closedBy, signatures),
+    decidedBy: decidedBy(annotation, closedBy, signatures, recognition),
     otherText:
       annotation.status === "accepted" &&
       closedBy?.decision === "accept" &&
@@ -357,7 +379,7 @@ export function cardModel(
         author: shownName(reply.author, signed),
         when: formatShortDate(reply.createdAt),
         body: reply.body,
-        signature: signed,
+        signature: shown(signed, reply.author, recognition),
         mine,
         canRetract: mine && writes,
         source: reply,

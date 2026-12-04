@@ -1,5 +1,5 @@
 import { StateEffect } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, ViewPlugin } from "@codemirror/view";
 import type { RenderOptions } from "pele";
 import { remoteCaretPositions } from "../../editor/remote-cursors.js";
 import { t } from "../../i18n/index.js";
@@ -280,7 +280,7 @@ export function createPreview(
     },
   );
   view.dispatch({
-    effects: StateEffect.appendConfig.of(
+    effects: StateEffect.appendConfig.of([
       EditorView.updateListener.of((update) => {
         if (update.docChanged) preview.changed();
         else if (
@@ -291,7 +291,9 @@ export function createPreview(
           preview.cursorsMoved();
         }
       }),
-    ),
+      // The editor closed: nothing pending is rendered after it.
+      ViewPlugin.define(() => ({ destroy: () => preview.stop() })),
+    ]),
   });
   return preview;
 }
@@ -301,6 +303,9 @@ export interface TextPreview extends Preview {
   changed(): void;
   /** A caret moved: rendered again if an image waited for it (§12). */
   cursorsMoved(): void;
+  /** Closed: neither a pending render nor a formula or diagram still
+   * being drawn is written after it. */
+  stop(): void;
 }
 
 /** A rendered view of whatever `text()` returns: the editor's text, or a
@@ -630,6 +635,10 @@ export function createTextPreview(
     hide() {
       visible = false;
       content.hidden = true;
+      generation++;
+      cancel();
+    },
+    stop() {
       generation++;
       cancel();
     },

@@ -7,17 +7,21 @@ and keyboards don't have. Nothing for an unverified object: its name shows
 as it always did. -->
 <script lang="ts">
 import { flushSync, getContext } from "svelte";
-import type { Verdict } from "../../../lib/src/index.js";
 import { formatDate, t } from "../../i18n/index.js";
 import {
   OWN_SIGNATURE,
   type OwnSignature,
 } from "../../view-model/own-signature.svelte.js";
+import {
+  type ShownVerdict,
+  keyStanding,
+  markAlert,
+} from "../../view-model/recognized-keys.js";
 import Icon from "../Icon.svelte";
 import { SIGNER_KEYS, type SignerKeys } from "./signer-keys.svelte.js";
 
 interface Props {
-  verdict: Verdict;
+  verdict: ShownVerdict;
   /** The name it marks, for the label. */
   name: string;
   /** Opened or closed: its height changed (the margin places the cards
@@ -38,17 +42,24 @@ const toHex = (bytes: Uint8Array) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 
 // The first that applies (ADR-0051 §2); an attested name is the
-// attestation's, never the one it carries under two keys.
+// attestation's, never the one it carries under two keys; « n keys »
+// silenced when its keys are all mine or recognized (ADR-0081 CR3).
+const said = $derived(markAlert(verdict));
 const alert = $derived(
-  !verdict.signed
+  !verdict.signed || said === undefined
     ? undefined
-    : verdict.revokedAt !== undefined
+    : said === "revoked"
       ? t().alertRevoked
-      : !verdict.attested && verdict.twoKeys
+      : said === "keys"
         ? t().alertKeys(verdict.nameKeys?.length ?? 2)
-        : verdict.late
-          ? t().alertLate
-          : undefined,
+        : t().alertLate,
+);
+// How many keys sign its name, when that is what it says: alone on a
+// folded card (ADR-0080 §2), the word in its accessible name.
+const keyCount = $derived(
+  said === "keys" && verdict.signed
+    ? (verdict.nameKeys?.length ?? 2)
+    : undefined,
 );
 // The keys of its name, this one first (ADR-0051 §3).
 const nameKeys = $derived.by(() => {
@@ -58,8 +69,23 @@ const nameKeys = $derived.by(() => {
     .sort(
       (x, y) => Number(y.fingerprint === self) - Number(x.fingerprint === self),
     )
-    .map((key) => ({ ...key, self: key.fingerprint === self }));
+    .map((key) => ({
+      ...key,
+      self: key.fingerprint === self,
+      // Mine, recognized for this name, or neither (ADR-0081 CR8).
+      standing: !keys
+        ? "unknown"
+        : keys.mine.has(key.fingerprint)
+          ? "mine"
+          : keyStanding(key.fingerprint, name, keys.recognition),
+    }));
 });
+// Recognizing is offered with « Mes documents » only (CR6), for a key
+// neither mine nor recognized (CR7).
+const canRecognize = $derived(
+  !!keys?.recognize && !!keys.recognition.available,
+);
+const quiet = $derived(verdict.signed && verdict.quiet === true);
 </script>
 
 {#if verdict.signed}
@@ -69,6 +95,7 @@ const nameKeys = $derived.by(() => {
     class="signature"
     class:attested={attested !== undefined}
     class:warn={alert !== undefined}
+    class:keys={keyCount !== undefined}
   >
     <button
       class="signature-mark"
@@ -83,6 +110,7 @@ const nameKeys = $derived.by(() => {
     >
       <Icon name={attested ? "verified" : "key"} />
       {#if alert}<span class="signature-alert-word">{alert}</span>{/if}
+      {#if keyCount !== undefined}<span class="signature-alert-count" aria-hidden="true">{keyCount}</span>{/if}
     </button>
     {#if open}
       <span class="signature-details" id="{uid}-details" role="note" aria-label={t().signatureDetails}>
@@ -101,8 +129,15 @@ const nameKeys = $derived.by(() => {
             <span class="signature-line signature-own">{own.reason} {t().identityInMenu}</span>
           {/if}
           {#if verdict.twoKeys}
-            <span class="signature-line signature-alert">{t().nameKeysTitle(name, nameKeys.length || 2)}</span>
-            <span class="signature-line muted">{t().nameKeysExplains}</span>
+            {#if quiet}
+              <span class="signature-line">{t().nameKeysAllRecognized(name, nameKeys.length || 2)}</span>
+            {:else}
+              <span class="signature-line signature-alert">{t().nameKeysTitle(name, nameKeys.length || 2)}</span>
+              <span class="signature-line muted">{t().nameKeysExplains}</span>
+            {/if}
+            {#if canRecognize && nameKeys.some((key) => key.standing === "unknown")}
+              <span class="signature-line muted">{t().recognizeExplains}</span>
+            {/if}
             {#if nameKeys.length > 0}
               <ul class="signature-keys">
                 {#each nameKeys as key (key.fingerprint)}
@@ -110,7 +145,8 @@ const nameKeys = $derived.by(() => {
                     <code>{key.short}</code>
                     <span class="key-about">
                       {#if key.self}<span class="key-tag">{t().thisKey}</span>{/if}
-                      {#if keys?.mine.has(key.fingerprint)}<span class="key-tag">{t().yourKey}</span>{/if}
+                      {#if key.standing === "mine"}<span class="key-tag">{t().yourKey}</span>{/if}
+                      {#if key.standing === "recognized"}<span class="key-tag">{t().recognizedKey}</span>{/if}
                       {#if keys}
                         <span class="muted">{t().keySignedIn(keys.signed.get(key.fingerprint)?.length ?? 0)}</span>
                         <!-- What it signed, brought forward (ADR-0051 §4). -->
@@ -125,6 +161,17 @@ const nameKeys = $derived.by(() => {
                             flushSync();
                           }}
                         >{t().highlight}</button>
+                      {/if}
+                      {#if canRecognize && key.standing !== "mine"}
+                        {@const recognized = key.standing === "recognized"}
+                        <button
+                          class="quiet key-recognize"
+                          aria-label={recognized ? t().forgetKeyLabel(key.short, name) : t().recognizeKeyLabel(key.short, name)}
+                          onclick={(event) => {
+                            event.stopPropagation();
+                            keys?.recognize?.(key.fingerprint, name, !recognized);
+                          }}
+                        >{recognized ? t().forget : t().recognize}</button>
                       {/if}
                     </span>
                   </li>
@@ -183,8 +230,13 @@ const nameKeys = $derived.by(() => {
     border-color: var(--del);
     color: var(--del);
   }
-  .signature-alert-word {
+  .signature-alert-word,
+  .signature-alert-count {
     font-weight: 600;
+  }
+  /* Shown on a folded card only, in place of the word (ADR-0080 §2). */
+  .signature-alert-count {
+    display: none;
   }
   .signature-details {
     display: grid;
@@ -228,7 +280,8 @@ const nameKeys = $derived.by(() => {
   .signature-key code {
     font-family: var(--font-code);
   }
-  .key-highlight {
+  .key-highlight,
+  .key-recognize {
     min-height: 24px;
     padding: 0 0.35rem;
     font-size: 0.75rem;

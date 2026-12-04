@@ -34,6 +34,8 @@ let identity = $state<IdentityChip | undefined>(undefined);
 let modes = $state<HTMLElement>();
 // biome-ignore lint/style/useConst: assigned by bind:this in the template.
 let presence = $state<HTMLElement>();
+// biome-ignore lint/style/useConst: assigned by bind:this in the template.
+let bar = $state<HTMLElement>();
 
 export function setTitle(next: string | undefined): void {
   title = next;
@@ -44,9 +46,13 @@ export function setSync(next: SyncState | undefined): void {
 export function setIdentity(next: IdentityChip | undefined): void {
   identity = next;
 }
-export function places(): { modes: HTMLElement; presence: HTMLElement } {
-  if (!modes || !presence) throw new Error("header not mounted");
-  return { modes, presence };
+export function places(): {
+  bar: HTMLElement;
+  modes: HTMLElement;
+  presence: HTMLElement;
+} {
+  if (!bar || !modes || !presence) throw new Error("header not mounted");
+  return { bar, modes, presence };
 }
 
 const ROLE = {
@@ -71,7 +77,7 @@ const IDENTITY = {
 } as const;
 </script>
 
-<div class="topbar">
+<div class="topbar" bind:this={bar}>
   {#if onHome}
     <button class="home-link" aria-label={t().myDocuments} title={t().myDocuments} onclick={onHome}><Icon name="left" /></button>
   {:else}
@@ -208,12 +214,13 @@ const IDENTITY = {
   .sync[data-state="offline"] .sync-dot {
     background: var(--comment-line);
   }
-  /* The view chosen beside the modes (ADR-0065, VF1): the buttons'
-     icons alone, their names in their tooltips, as on a narrow view. */
-  .topbar:has(:global(.view-switch)) .label {
+  /* Before going to a second line, at any width, sharing, the document
+     menu and the identity chip fold to their icons (`compact-bar.ts`,
+     ADR-0082). */
+  .topbar:global(.compact) .label {
     display: none;
   }
-  .topbar:has(:global(.view-switch)) :is(.identity-chip, .document-button) {
+  .topbar:global(.compact) :is(.identity-chip, .document-button) {
     padding: 0.3rem;
   }
   @container document-view (max-width: 56.25rem) {

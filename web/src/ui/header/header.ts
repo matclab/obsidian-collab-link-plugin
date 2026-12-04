@@ -1,6 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import type { Role } from "../../../lib/src/index.js";
 import View from "./Header.svelte";
+import { compactWhenWrapped } from "./compact-bar.js";
 import type { IdentityAction, IdentityChip } from "./identity-line.js";
 import type { SyncState } from "./sync-state.js";
 
@@ -37,23 +38,39 @@ export function createHeader(
 ): Header {
   const view = mount(View, { target: container, props: options });
   flushSync();
-  const { modes, presence } = view.places();
+  const {
+    bar,
+    modes,
+    presence,
+  }: { bar: HTMLElement; modes: HTMLElement; presence: HTMLElement } =
+    view.places();
+  const fit = compactWhenWrapped(bar);
+  // Its window's (Obsidian may open the view in another); without one
+  // (jsdom), never folded.
+  const Observer = bar.ownerDocument.defaultView?.ResizeObserver;
+  const observer =
+    typeof Observer === "function" ? new Observer(fit) : undefined;
+  for (const place of [bar, modes, presence]) observer?.observe(place);
   return {
     modes,
     presence,
     setTitle(title) {
       view.setTitle(title);
       flushSync();
+      if (observer) fit();
     },
     setSync(state) {
       view.setSync(state);
       flushSync();
+      if (observer) fit();
     },
     setIdentity(chip) {
       view.setIdentity(chip);
       flushSync();
+      if (observer) fit();
     },
     destroy() {
+      observer?.disconnect();
       void unmount(view);
     },
   };

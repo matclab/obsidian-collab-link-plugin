@@ -574,6 +574,18 @@ export async function mountDocumentView(
   // read again.
   const { asideStore } = target;
   const attention = env.attention;
+  // Likewise what they recognized (ADR-0081).
+  const known = target.keyring?.known;
+  if (known && attention) {
+    let watched = attention.watched();
+    stops.push(
+      attention.subscribe(() => {
+        const now = attention.watched();
+        if (now && !watched) void known.refresh().catch(() => {});
+        watched = now;
+      }),
+    );
+  }
   if (asideStore && attention) {
     let watched = attention.watched();
     stops.push(
@@ -613,6 +625,7 @@ export async function mountDocumentView(
     author: () => author,
     ownSignature: own,
     me,
+    ...(target.keyring?.known && { known: target.keyring.known }),
     ...(target.asideStore && { asideStore: target.asideStore }),
     // What may notify (ADR-0060 §5), and what invites to be notified
     //.

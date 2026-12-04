@@ -44,6 +44,10 @@ export interface SyncOptions {
    * when it is found, asked again at each such blob. One that reads is
    * merged as always. */
   overwrite?: boolean | (() => Promise<boolean>);
+  /** Told as soon as the stored blob brought something into `doc`,
+   * before the merged copy is written back: a view need not wait for a
+   * write that may fail. */
+  merged?: () => void;
 }
 
 const defaultWait = (round: number) =>
@@ -77,7 +81,9 @@ export async function syncKeyring(
       }
       if (remote) {
         // KR-26: read first in a fresh document, then merged.
-        doc.import(remote.export({ mode: "update", from: doc.oplogVersion() }));
+        const before = doc.oplogVersion();
+        doc.import(remote.export({ mode: "update", from: before }));
+        if (doc.oplogVersion().compare(before) !== 0) options.merged?.();
         storedVersion = remote.oplogVersion();
       } else if (
         typeof options.overwrite === "function"

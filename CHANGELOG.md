@@ -1,10 +1,29 @@
 # Changelog
 
-Notable changes to Collab Link, the Obsidian plugin, as its users see them, including what changes in the view it shares with the web page. The whole project's changes: [CHANGELOG.md](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.3/CHANGELOG.md).
+Notable changes to Collab Link, the Obsidian plugin, as its users see them, including what changes in the view it shares with the web page. The whole project's changes: [CHANGELOG.md](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.4/CHANGELOG.md).
 
 Form: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), the project's. Each release on GitHub takes its section as notes.
 
 ## [Unreleased]
+
+## [0.9.4] - 2026-12-04
+
+### Added
+
+- The document menu's version line links to the source code's repository.
+- A key's details offer « I recognize it » once its fingerprint is compared: a name whose keys are all yours or recognized no longer shows « n keys », in all your documents and on your devices sharing « My documents »; a new key brings the alert back.
+
+### Changed
+
+- A folded card in the margin keeps its header and date on one line: its verb is cut short. The « 2 keys » alert shows as the key and the number on a folded card and in replies.
+- When the document's header no longer fits on one line, « Share », « Document » and the identity chip show their icon alone before it wraps.
+
+### Fixed
+
+- The outline shows a heading with inline code over a line break as the preview does.
+- A key recognized on another device silences « n keys » as soon as « My documents » is read again, even offline.
+- A heading reached from the outline or an in-document link comes just under the editor's bar, no longer lower with the end of the section before it in view; the outline marks that heading, not the one before, and no longer scrolls under the pointer at each click.
+- After the computer slept past the end of the sign-in, « Identity not confirmed · Try again » (the chip and the home page's button) now opens the sign-in, rather than doing nothing until the page is reloaded.
 
 ## [0.9.3] - 2026-12-02
 

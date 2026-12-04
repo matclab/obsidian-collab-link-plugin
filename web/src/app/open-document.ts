@@ -20,6 +20,7 @@ import {
 import type { EditorFactory } from "../editor/editor.js";
 import { attachRemoteCursors } from "../editor/remote-cursors.js";
 import type { AsideFollower, AsideStore } from "../keyring/aside-store.js";
+import type { KnownKeys } from "../keyring/hooks.js";
 import type { Jumps } from "../navigation/jumps.js";
 import { type DocumentLock, openLocalState } from "../storage/index.js";
 import type { Written } from "../ui/annotations/annotations-panel.js";
@@ -128,6 +129,8 @@ export async function openDocument(options: {
   onWritten?: (written: Written) => void;
   /** Who « I » am, for what awaits my reply (ADR-0050 §2). */
   me?: MeSource;
+  /** See `wireClient`. */
+  known?: KnownKeys;
   /** The tab's set-aside store (ADR-0073): what I set aside, shared with
    * my other devices; omitted, kept here only. */
   asideStore?: AsideStore;
@@ -287,6 +290,7 @@ export async function openDocument(options: {
     setAside,
     myNames,
     ...(options.me && { me: options.me }),
+    ...(options.known && { known: options.known }),
     ...(options.attachedImages && { attachedImages: options.attachedImages }),
   });
   closeDecisions = () => client.decisions.close();

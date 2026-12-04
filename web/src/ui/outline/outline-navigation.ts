@@ -44,6 +44,18 @@ function previewBlocks(root: HTMLElement): HTMLElement[] {
 const topMargin = (surfaces: ReadingSurfaces) =>
   (surfaces.ownColumn() ? 0 : Math.max(0, surfaces.readingTop())) + ROOM;
 
+/** The margin to give CodeMirror for a line brought to `wanted` pixels
+ * under the top of what scrolls: it already keeps its scroll margins
+ * clear (`coverMargins`, the covers' heights, ADR-0075 OD6) and adds
+ * them to the margin given. */
+function editorMargin(view: EditorView, wanted: number): number {
+  let covered = 0;
+  for (const margins of view.state.facet(EditorView.scrollMargins)) {
+    covered = Math.max(covered, margins(view)?.top ?? 0);
+  }
+  return Math.max(0, wanted - covered);
+}
+
 /** Brings the preview's block that holds source line `line` (from 0) to
  * the top of what is read. */
 function showPreviewLine(
@@ -76,7 +88,7 @@ export function goToHeading(
       selection: { anchor: heading.from },
       effects: EditorView.scrollIntoView(heading.from, {
         y: "start",
-        yMargin: margin,
+        yMargin: editorMargin(view, margin),
       }),
       userEvent: "select",
     });
@@ -127,7 +139,10 @@ export function goToPlace(surfaces: ReadingSurfaces, place: Place): void {
   const margin = topMargin(surfaces);
   if (editorShown(surfaces)) {
     // Where it stood, never under the view's header.
-    const yMargin = Math.max(margin, place.offset ?? margin);
+    const yMargin = editorMargin(
+      view,
+      Math.max(margin, place.offset ?? margin),
+    );
     view.dispatch({
       selection: { anchor: within(place.anchor), head: within(place.head) },
       effects: EditorView.scrollIntoView(top, { y: "start", yMargin }),

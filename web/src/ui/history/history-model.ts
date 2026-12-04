@@ -1,7 +1,7 @@
 import type { LoroDoc, OpId, VersionVector } from "loro-crdt";
-import type { Verdict } from "../../../lib/src/index.js";
 import { authors, groupVersions, listVersions } from "../../history/index.js";
 import { count } from "../../perf/index.js";
+import type { ShownVerdict } from "../../view-model/recognized-keys.js";
 
 /** A line as `HistoryView.svelte` shows it. */
 export interface HistoryRow {
@@ -12,8 +12,9 @@ export interface HistoryRow {
   current: boolean;
   available: boolean;
   /** Whether its name is signed (docs/protocol/06-identity.md): a named
-   * version's, or, for a group, the name of every peer in it, by one key. */
-  signature: Verdict;
+   * version's, or, for a group, the name of every peer in it, by one key;
+   * `quiet`, its name's keys all mine or recognized (ADR-0081). */
+  signature: ShownVerdict;
   /** The name the signature covers. */
   signedName: string;
 }

@@ -52,6 +52,10 @@ import {
   OWN_SIGNATURE,
   type OwnSignature,
 } from "../../view-model/own-signature.svelte.js";
+import type {
+  Recognition,
+  RecognitionIndex,
+} from "../../view-model/recognized-keys.js";
 import type { SetAside } from "../../view-model/set-aside.js";
 import Panel from "./AnnotationsPanel.svelte";
 import { AnnotationTexts } from "./annotation-texts.js";
@@ -225,6 +229,9 @@ export function createAnnotationsPanel(
    * acked (O-44): called right before an annotation that carries a change
    * is written, in the same turn. */
   holdOwn: (after: readonly Wait[]) => void = () => {},
+  /** The keys mine and recognized (ADR-0081): « n keys » silenced for a
+   * name whose every key is; without it, said as the verdicts say. */
+  recognition?: RecognitionIndex,
 ): AnnotationsPanel {
   const { contentDoc, annotationsDoc } = index;
   const acceptedTexts = new AcceptedTexts(contentDoc);
@@ -598,6 +605,7 @@ export function createAnnotationsPanel(
         aside: ReadonlySet<string>;
         me: unknown;
         tiers: ReadonlyMap<string, Tier> | undefined;
+        recognition: Recognition | undefined;
       }
     | undefined;
   /** The version of the marks the cards show. */
@@ -611,6 +619,7 @@ export function createAnnotationsPanel(
     const aside = awaiting?.index.aside() ?? NONE;
     const me = awaiting?.me?.current();
     const tiers = awaiting?.tiers?.on ? awaiting.tiers.current() : undefined;
+    const recognized = recognition?.current();
     if (
       shown?.view === view &&
       shown.decisions === decisions.version &&
@@ -618,7 +627,8 @@ export function createAnnotationsPanel(
       shown.awaits === awaits &&
       shown.aside === aside &&
       shown.me === me &&
-      shown.tiers === tiers
+      shown.tiers === tiers &&
+      shown.recognition === recognized
     ) {
       return;
     }
@@ -630,6 +640,7 @@ export function createAnnotationsPanel(
       aside,
       me,
       tiers,
+      recognition: recognized,
     };
     count("panel.render");
     span("panel", () => {
@@ -657,12 +668,16 @@ export function createAnnotationsPanel(
                 ),
               (annotation, accepted) =>
                 acceptedTexts.otherThanProposed(annotation, accepted),
+              recognized,
             ),
           ),
         ),
       );
       texts.keep(next);
-      if (keys) keys.signed = signedByKey(next);
+      if (keys) {
+        keys.signed = signedByKey(next);
+        if (recognized) keys.recognition = recognized;
+      }
       panel.show(cardOrder(next));
       flushSync(); // rendered now, as the DOM panel was
     });
@@ -702,6 +717,11 @@ export function createAnnotationsPanel(
     tellRendered();
   });
   render();
+  // A key recognized, or no longer, here or on another device (ADR-0081):
+  // only the cards of its name change.
+  const unrecognize = recognition?.subscribe(() => {
+    if (shown && shown.recognition !== recognition.current()) render();
+  });
   // Who I am changed (a name, a key, an account): what is mine, again.
   const unme = awaiting?.me?.subscribe(() => {
     if (shown && shown.me !== awaiting.me?.current()) render();
@@ -756,6 +776,7 @@ export function createAnnotationsPanel(
       unawait?.();
       untier?.();
       unme?.();
+      unrecognize?.();
       unfollow();
       void unmount(panel);
     },

@@ -9,6 +9,7 @@ import type {
 import type { DocumentEditor } from "../../editor/editor.js";
 import { storeFormatting } from "../../editor/formatting-preference.js";
 import type { AttachedImages } from "../../view-model/attached-images.js";
+import type { RecognitionIndex } from "../../view-model/recognized-keys.js";
 import type { RemoteImages } from "../../view-model/remote-images.js";
 import Modes from "../header/Modes.svelte";
 import {
@@ -83,6 +84,8 @@ export function createViewSwitch(
     preferences?: Storage | undefined;
     signing?: DocumentSigning;
     signatures?: SignatureIndex;
+    /** The keys mine and recognized (ADR-0081). */
+    recognition?: RecognitionIndex;
     /** The reader's grants of remote images (ADR-0055); without them,
      * none is ever loaded. */
     images?: RemoteImages;

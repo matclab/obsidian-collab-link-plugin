@@ -28,6 +28,7 @@ import { attachedImagesFacet } from "../editor/live-widgets.js";
 import { attachRemoteImages } from "../editor/remote-image-grants.js";
 import { taskBoxActions } from "../editor/task-boxes.js";
 import { t } from "../i18n/index.js";
+import type { KnownKeys } from "../keyring/hooks.js";
 import type { Jumps } from "../navigation/jumps.js";
 import { toBase64 } from "../trace/format.js";
 import { TraceRecorder } from "../trace/recorder.js";
@@ -65,6 +66,7 @@ import { AwaitingTiers } from "../view-model/awaiting-tiers-index.js";
 import { MyNames } from "../view-model/my-names.js";
 import type { OwnSignature } from "../view-model/own-signature.svelte.js";
 import { PageMe } from "../view-model/page-me.js";
+import { RecognitionIndex, keyUnder } from "../view-model/recognized-keys.js";
 import { createRemoteImages } from "../view-model/remote-images.js";
 import { SetAside } from "../view-model/set-aside.js";
 import { followMovedText } from "./follow-moves.js";
@@ -179,6 +181,9 @@ export function wireClient(options: {
   myNames?: MyNames;
   /** Who « I » am (ADR-0050 §2); default: the author's name, no key. */
   me?: MeSource;
+  /** The keys recognized for a name, in « Mes documents » (ADR-0081);
+   * without it, recognizing isn't offered (CR6). */
+  known?: KnownKeys;
   /** The document's attached images (ADR-0057 §8); without them (tests,
    * the replay), each stays its text. */
   attachedImages?: AttachedImages;
@@ -246,6 +251,13 @@ export function wireClient(options: {
       ]),
     });
   }
+  const me = options.me ?? new PageMe(author());
+  // Mine and recognized: « n keys » silenced for a name whose every key
+  // is, on the cards and in the history (ADR-0081 CR3, CR4).
+  const recognition = new RecognitionIndex({
+    me,
+    ...(options.known && { known: options.known }),
+  });
   const views = createViewSwitch(
     options.editorParent,
     editor,
@@ -257,6 +269,7 @@ export function wireClient(options: {
       preferences: options.preferences,
       ...(options.signing && { signing: options.signing }),
       signatures,
+      recognition,
       images,
       ...(options.attachedImages && { attached: options.attachedImages }),
     },
@@ -313,7 +326,6 @@ export function wireClient(options: {
   if (role === "edit") watchDecisionEffects(index, log, options.adopt);
   const setAside = options.setAside ?? new SetAside();
   const myNames = options.myNames ?? new MyNames();
-  const me = options.me ?? new PageMe(author());
   const awaiting = new AwaitingIndex({
     annotations: index,
     decisions,
@@ -339,6 +351,21 @@ export function wireClient(options: {
   };
   followMine();
   me.subscribe(followMine);
+  // Recognizing writes the key the document knows under that fingerprint
+  // (ID-8).
+  const known = options.known;
+  if (known) {
+    signerKeys.recognize = (fingerprint, name, recognized) => {
+      // Only the key of that fingerprint (review 51g).
+      const publicKey = keyUnder(
+        fingerprint,
+        annotationsDoc.getMap("identities").get(fingerprint),
+      );
+      if (publicKey) {
+        void known.set(publicKey, name, recognized).catch(() => {});
+      }
+    };
+  }
   const panel = createAnnotationsPanel(
     options.panelParent,
     editor,
@@ -355,6 +382,7 @@ export function wireClient(options: {
     signerKeys,
     options.onWritten,
     options.holdOwn,
+    recognition,
   );
   attachPreviewMarks(views.preview, editor.view, index, active);
   // What awaits my reply, beside the modes (ADR-0050 §5): not for a

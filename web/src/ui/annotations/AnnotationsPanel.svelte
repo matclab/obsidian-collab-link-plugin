@@ -437,6 +437,45 @@ const section = $derived.by(() => {
   .layout-margin > .open-list > :global(.annotation-item:not(.active) .card-latest) {
     display: inline;
   }
+  /* A folded card's head on one line (ADR-0080): the verb cut short
+     first, then the name; the marks and the date whole. */
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) .card-head-line) {
+    flex-wrap: nowrap;
+  }
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) .card-head-line > *) {
+    flex: none;
+  }
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) .card-head-line > .card-head) {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) .card-head > *) {
+    flex: none;
+  }
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) .card-head > :is(strong, .verb)) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) .card-head > strong) {
+    flex: 0 1 auto;
+  }
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) .card-head > .verb) {
+    flex: 0 1000 auto;
+  }
+  /* The keys' alert: their number beside the key, unframed (ADR-0080 §2);
+     revoked and late keep their word. */
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) .signature.keys .signature-alert-word) {
+    display: none;
+  }
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) .signature.keys .signature-alert-count) {
+    display: inline;
+  }
+  .layout-margin > .open-list > :global(.annotation-item:not(.active) .signature.keys .signature-mark) {
+    border-color: transparent;
+  }
   .layout-margin > .open-list > :global(.annotation-item:not(.active) .card-quote) {
     white-space: nowrap;
     overflow: hidden;

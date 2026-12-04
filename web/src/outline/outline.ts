@@ -25,6 +25,36 @@ const HEADING = /^(?:ATXHeading|SetextHeading)(\d)$/;
 /** One line, its runs of white space one space. */
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
+/** What the preview shows of `[from, to)`: the formatted text's
+ * (`visibleText`), but a code span over a line break as CommonMark reads
+ * it — the break a space, then one space stripped each side when there is
+ * one each side and it is not all spaces. The editor keeps such a break
+ * visible (a decoration never replaces one); the outline is text only. */
+function shownText(tree: Tree, doc: Text, from: number, to: number): string {
+  let out = "";
+  let at = from;
+  tree.iterate({
+    from,
+    to,
+    enter: (node) => {
+      if (node.name !== "InlineCode") return;
+      const marks = node.node.getChildren("CodeMark");
+      const open = marks[0];
+      const close = marks[marks.length - 1];
+      if (!open || !close || open === close) return false;
+      const inside = doc.sliceString(open.to, close.from);
+      if (!inside.includes("\n") || node.from < at || node.to > to)
+        return false;
+      const spaced = inside.replace(/\r?\n/g, " ");
+      out += visibleText(tree, doc, at, node.from);
+      out += /^ .*[^ ].* $/s.test(spaced) ? spaced.slice(1, -1) : spaced;
+      at = node.to;
+      return false;
+    },
+  });
+  return out + visibleText(tree, doc, at, to);
+}
+
 /** The heading `node` is, or `undefined`: a top-level block only — the
  * document's own headings, none in a quote, a list or a callout, as
  * Obsidian's outline (*Relevé 16a*). */
@@ -51,7 +81,7 @@ export function headingOf(
   const first = doc.lineAt(node.from);
   return {
     level: Number(level),
-    text: oneLine(visibleText(tree, doc, node.from, shownTo)),
+    text: oneLine(shownText(tree, doc, node.from, shownTo)),
     source: oneLine(doc.sliceString(from, to)),
     from: first.from,
     line: first.number - 1,

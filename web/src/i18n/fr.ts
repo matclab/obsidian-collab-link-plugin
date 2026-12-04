@@ -294,6 +294,17 @@ export const fr = {
     `Le nom « ${name} » est signé par ${n} clés dans ce document.`,
   nameKeysExplains:
     "Un navigateur où la liste Mes documents n'est pas ouverte a sa propre clé de signature : qui écrit depuis deux appareils peut en avoir deux. Sinon, quelqu'un d'autre a pu prendre ce nom, qui n'est pas vérifié. En cas de doute, demandez à cette personne l'empreinte de sa clé de signature : son menu Document la montre.",
+  nameKeysAllRecognized: (name, n) =>
+    `Le nom « ${name} » est signé par ${n} clés, toutes les vôtres ou reconnues par vous.`,
+  recognizeExplains:
+    "Ne reconnaissez une clé qu'après avoir comparé son empreinte avec la personne, qui la trouve dans son menu Document : son nom s'affiche alors sans « clés », dans tous vos documents.",
+  recognizedKey: "reconnue",
+  recognize: "Je la reconnais",
+  recognizeKeyLabel: (short, name) =>
+    `Je la reconnais : la clé ${short}, comme celle de ${name}`,
+  forget: "Ne plus la reconnaître",
+  forgetKeyLabel: (short, name) =>
+    `Ne plus la reconnaître : la clé ${short}, comme celle de ${name}`,
   thisKey: "celle-ci",
   yourKey: "la vôtre",
   keySignedIn: (n) =>
@@ -645,6 +656,7 @@ export const fr = {
   versionTitle: (title) => `Version : ${title}`,
   versionsTitle: "Versions",
   appVersion: (version) => `Collab Link, version ${version}`,
+  sourceCode: "Code source",
   historyGuideEdit:
     "Choisissez une version : vous pourrez la lire, la comparer au texte actuel, la nommer, ou remettre son texte.",
   historyGuideSuggest:

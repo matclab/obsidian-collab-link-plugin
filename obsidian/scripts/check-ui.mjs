@@ -555,6 +555,30 @@ try {
             width === 1440 &&
             (await visible(".layout-margin .annotation-item"))
           ) {
+            // A folded card's head on one line (ADR-0080).
+            for (const line of await page.evaluate(() =>
+              Array.from(
+                document.querySelectorAll(
+                  ".layout-margin .annotation-item:not(.active) .card-head-line",
+                ),
+                (head) => {
+                  const middles = Array.from(head.children, (child) =>
+                    child.getBoundingClientRect(),
+                  )
+                    .filter((box) => box.height > 0)
+                    .map((box) => box.top + box.height / 2);
+                  return {
+                    text: head.textContent.trim(),
+                    spread: Math.max(...middles) - Math.min(...middles),
+                  };
+                },
+              ),
+            )) {
+              if (line.spread > 8)
+                problems.push(
+                  `${label}: a folded card's head on two lines (${line.text})`,
+                );
+            }
             await click(".layout-margin .annotation-item");
             await check(`${label}-margin`);
             // Retracting one's own (ADR-0067): the confirmation, open

@@ -15,7 +15,7 @@ Desktop only for now (`isDesktopOnly`); Obsidian 1.11.4 or later.
 
 ## A server first
 
-**The plugin needs an obsidian-collab server**, deployed by you or your organisation: there is no public one. A shared note's document lives there, encrypted, and so does *My documents*. The server is free software, in the same repository as the plugin: one Rust executable that serves the web page and the API and keeps its data in a SQLite file, behind a reverse proxy that terminates TLS, with Docker or systemd — see the **[deployment guide](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.3/deploy/README.md)**. A second executable, optional, the identity gateway, connects it to your organisation's OpenID Connect sign-in, for names shown as verified. Then write the server's address in the plugin's settings.
+**The plugin needs an obsidian-collab server**, deployed by you or your organisation: there is no public one. A shared note's document lives there, encrypted, and so does *My documents*. The server is free software, in the same repository as the plugin: one Rust executable that serves the web page and the API and keeps its data in a SQLite file, behind a reverse proxy that terminates TLS, with Docker or systemd — see the **[deployment guide](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.4/deploy/README.md)**. A second executable, optional, the identity gateway, connects it to your organisation's OpenID Connect sign-in, for names shown as verified. Then write the server's address in the plugin's settings.
 
 ## Network use
 
@@ -26,7 +26,7 @@ The plugin connects only to:
 - **the push service of Obsidian's browser engine**, only if you turn on notifications in the view: the server posts your alerts there, encrypted for your device; the push service never reads them.
 - **other sites' images** that a document's text cites, only where Obsidian itself renders the note (see *Limits*), or once you allow them in the view.
 
-No account is needed (the gateway is optional), no telemetry, no other service. The plugin is a client of the open [protocol](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.3/docs/protocol/README.md), like the web page, built on the same [library](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.3/web/lib/README.md); it shows the page's own view inside Obsidian, where you write in **Obsidian's own editor**.
+No account is needed (the gateway is optional), no telemetry, no other service. The plugin is a client of the open [protocol](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.4/docs/protocol/README.md), like the web page, built on the same [library](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.4/web/lib/README.md); it shows the page's own view inside Obsidian, where you write in **Obsidian's own editor**.
 
 ## Install
 

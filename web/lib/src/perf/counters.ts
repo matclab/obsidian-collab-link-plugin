@@ -59,6 +59,9 @@ export type CounterName =
   | "awaiting.compute"
   /** One computation of the tiers of what awaits it (ADR-0074 PT17). */
   | "tiers.compute"
+  /** One computation of the keys recognized and mine (ADR-0081 CR10):
+   * once per change of `known` or of my keys, never for a keystroke. */
+  | "recognition.compute"
   /** One drawing of the count of what awaits my reply and its tiers, for
    * a change it shows. */
   | "awaiting.nav"

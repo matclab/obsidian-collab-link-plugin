@@ -1,16 +1,33 @@
+import type { VersionVector } from "loro-crdt";
 /** What a document view tells the keyring (docs/protocol/05-keyring.md,
  * KR-23, KR-24; decision 7; TR2), on the tab's session — if there is one:
  * without a keyring, nothing is written and nothing waits. */
 import {
   CloseCode,
+  type RecognizedKey,
   excludeDocument,
+  forgetKey,
   noteCreated,
   noteDeleted,
   noteOpened,
   noteRefused,
+  recognizeKey,
+  recognizedKeys,
   rememberLink,
 } from "../../lib/src/index.js";
+import type { KnownSource } from "../view-model/recognized-keys.js";
 import type { KeyringSession } from "./session.js";
+
+/** The keys recognized for a name, in « Mes documents » (ADR-0081 CR5):
+ * `current()` is `undefined` without it (CR6). */
+export interface KnownKeys extends KnownSource {
+  /** Recognizes `publicKey` for `name`, or no longer: written into the
+   * stored copy, then pushed with the list's next write (CR7). */
+  set(publicKey: Uint8Array, name: string, recognized: boolean): Promise<void>;
+  /** Reads « Mes documents » again from the server: what another device
+   * recognized (the view looked at again). */
+  refresh(): Promise<void>;
+}
 
 /** The hooks a document view calls (`DocumentTarget.keyring`). */
 export interface DocumentKeyring {
@@ -37,6 +54,8 @@ export interface DocumentKeyring {
   /** The title the list holds of a document, as last read: none before
    * the list is read. Without waiting: a paste can't. */
   titleOf(documentId: string): string | undefined;
+  /** The keys recognized for a name (ADR-0081). */
+  readonly known?: KnownKeys;
 }
 
 export function documentKeyring(
@@ -50,10 +69,30 @@ export function documentKeyring(
   /** What this view noted: its latest link, accepted (KR-23), its title. */
   let latest: string | undefined;
   let titleKept: string | undefined;
-  /** The session last read, for `titleOf`. */
+  /** The session last read, for `titleOf` and `known`. */
   let seen: KeyringSession | undefined;
+  // `known` as last read, the same array while it doesn't change.
+  const knownListeners = new Set<() => void>();
+  const tellKnown = () => {
+    for (const listener of [...knownListeners]) listener();
+  };
+  let stopFollowing = () => {};
+  let pairs:
+    | {
+        of: KeyringSession;
+        version: VersionVector;
+        text: string;
+        read: RecognizedKey[];
+      }
+    | undefined;
   const read = async () => {
-    seen = await sessionNow();
+    const next = await sessionNow();
+    if (next !== seen) {
+      stopFollowing();
+      seen = next;
+      stopFollowing = next ? next.subscribe(tellKnown) : () => {};
+      tellKnown();
+    }
     return seen;
   };
   void read().catch(() => {});
@@ -119,6 +158,38 @@ export function documentKeyring(
       await change(
         (doc) => void rememberLink(doc, link, { at: options.now() }),
       );
+    },
+    known: {
+      current() {
+        const s = seen;
+        if (!s) return undefined;
+        // Read again only once the list changed.
+        const version = s.doc.oplogVersion();
+        if (pairs?.of === s && version.compare(pairs.version) === 0) {
+          return pairs.read;
+        }
+        const read = recognizedKeys(s.doc);
+        const text = read
+          .map((p) => `${p.publicKey.join(",")}:${p.at}:${p.name}`)
+          .join("\n");
+        if (pairs?.of !== s || pairs.text !== text) {
+          pairs = { of: s, version, text, read };
+        } else pairs.version = version;
+        return pairs.read;
+      },
+      subscribe(listener) {
+        knownListeners.add(listener);
+        return () => knownListeners.delete(listener);
+      },
+      async set(publicKey, name, recognized) {
+        await change((doc) => {
+          if (recognized) recognizeKey(doc, publicKey, name, options.now());
+          else forgetKey(doc, publicKey, name);
+        });
+      },
+      async refresh() {
+        await (await read())?.sync();
+      },
     },
     titleOf(id) {
       return (
