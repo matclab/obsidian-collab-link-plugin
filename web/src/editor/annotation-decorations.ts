@@ -304,7 +304,9 @@ const annotationDecorationsField = StateField.define<DecorationSet>({
     }
     return decorations.map(tr.changes);
   },
-  provide: (field) => EditorView.decorations.from(field),
+  // Around the other marks (who wrote, live formatting): split by none of
+  // them, the active frame stays one around its passage.
+  provide: (field) => EditorView.outerDecorations.from(field),
 });
 
 /** Whether an annotation decoration belongs to the active annotation. */

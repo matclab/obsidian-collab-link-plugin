@@ -1,10 +1,16 @@
 # Changelog
 
-Notable changes to Collab Link, the Obsidian plugin, as its users see them, including what changes in the view it shares with the web page. The whole project's changes: [CHANGELOG.md](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.4/CHANGELOG.md).
+Notable changes to Collab Link, the Obsidian plugin, as its users see them, including what changes in the view it shares with the web page. The whole project's changes: [CHANGELOG.md](https://gitlab.com/matclab/obsidian-collab-link/-/blob/v0.9.5/CHANGELOG.md).
 
 Form: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), the project's. Each release on GitHub takes its section as notes.
 
 ## [Unreleased]
+
+## [0.9.5] - 2026-12-04
+
+### Fixed
+
+- Typing inside the active annotation, with « Who wrote » on, keeps a single frame around its passage instead of one per character typed.
 
 ## [0.9.4] - 2026-12-04
 

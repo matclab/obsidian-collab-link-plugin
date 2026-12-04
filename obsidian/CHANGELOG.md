@@ -6,6 +6,12 @@ Form: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions: 
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-04
+
+### Fixed
+
+- Typing inside the active annotation, with « Who wrote » on, keeps a single frame around its passage instead of one per character typed.
+
 ## [0.9.4] - 2026-12-04
 
 ### Added
